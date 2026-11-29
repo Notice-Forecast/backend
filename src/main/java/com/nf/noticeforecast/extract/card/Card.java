@@ -40,6 +40,10 @@ public record Card(
         return INFO.equals(kind);
     }
 
+    public Card withConditions(List<CardCondition> newConditions) {
+        return new Card(summary, forStudents, newConditions, schedule, documents, howToApply, kind, category, contact);
+    }
+
     public Card withSchedule(List<ScheduleItem> newSchedule) {
         return new Card(summary, forStudents, conditions, newSchedule, documents, howToApply, kind, category, contact);
     }

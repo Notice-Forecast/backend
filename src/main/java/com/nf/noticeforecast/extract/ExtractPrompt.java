@@ -17,7 +17,12 @@ final class ExtractPrompt {
     }
 
     static String system(LocalDate today, LocalDate postedAt) {
-        return TEMPLATE.replace("{{today}}", today.toString()).replace("{{postedAt}}", postedAt.toString());
+        return system(today, postedAt, List.of());
+    }
+
+    static String system(LocalDate today, LocalDate postedAt, List<String> departments) {
+        return TEMPLATE.replace("{{today}}", today.toString()).replace("{{postedAt}}", postedAt.toString())
+                .replace("{{departments}}", departments.isEmpty() ? "(목록 없음)" : String.join(", ", departments));
     }
 
     static String user(String title, String department, LocalDate postedAt, String bodyText,

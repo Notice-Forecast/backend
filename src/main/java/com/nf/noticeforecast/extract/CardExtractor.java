@@ -5,6 +5,7 @@ import com.nf.noticeforecast.extract.card.CardSchema;
 import com.nf.noticeforecast.extract.card.CardValidator;
 import com.nf.noticeforecast.extract.card.ScheduleItem;
 import com.nf.noticeforecast.global.time.KoreanTime;
+import com.nf.noticeforecast.notice.DepartmentDirectory;
 import com.nf.noticeforecast.notice.ExtractionReason;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -36,8 +37,18 @@ public class CardExtractor {
     private final JsonMapper jsonMapper;
     private final PrepSchedule prepSchedule;
 
+    /** @param departments 공식 학과 이름(프롬프트에 넣고, 학과 조건 값을 이 이름으로 맞춘다) */
     public record Input(String title, String department, LocalDate postedAt, String bodyText,
-                        Map<String, String> attachmentTexts) {
+                        Map<String, String> attachmentTexts, List<String> departments) {
+
+        public Input {
+            departments = departments == null ? List.of() : List.copyOf(departments);
+        }
+
+        public Input(String title, String department, LocalDate postedAt, String bodyText,
+                     Map<String, String> attachmentTexts) {
+            this(title, department, postedAt, bodyText, attachmentTexts, List.of());
+        }
     }
 
     public sealed interface Outcome permits Extracted, Rejected, RetryLater {
@@ -67,7 +78,7 @@ public class CardExtractor {
     }
 
     public Outcome extract(Input input, LocalDate today) {
-        String system = ExtractPrompt.system(today, input.postedAt());
+        String system = ExtractPrompt.system(today, input.postedAt(), input.departments());
         String user = ExtractPrompt.user(input.title(), input.department(), input.postedAt(), input.bodyText(),
                 input.attachmentTexts());
         List<String> errors = List.of();
@@ -115,7 +126,8 @@ public class CardExtractor {
             errors = CardValidator.validate(card, input.bodyText() == null ? "" : input.bodyText(),
                     input.attachmentTexts());
             if (errors.isEmpty()) {
-                Card scheduled = prepSchedule.apply(card, input.postedAt());
+                Card scheduled = prepSchedule.apply(DepartmentDirectory.canonicalize(card, input.departments()),
+                        input.postedAt());
                 return new Extracted(scheduled, deadlineOf(scheduled), result.model(), attempt);
             }
             log.info("card validation failed (attempt {}): {}", attempt, errors);
