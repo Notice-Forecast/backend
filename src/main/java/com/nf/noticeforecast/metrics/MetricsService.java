@@ -132,8 +132,9 @@ public class MetricsService {
             return new MetricsCalculator.Sample(label, null, null, null, false, 0);
         }
         Notice notice = found.get();
-        return new MetricsCalculator.Sample(label, notice.getExtractionStatus(), notice.getCard(),
-                notice.getDeadlineAt(), notice.isDeadlineAllDay(), notice.getRevision());
+        return new MetricsCalculator.Sample(label, notice.getExtractionStatus(), notice.originalCardOrCurrent(),
+                notice.originalDeadlineAtOrCurrent(), notice.originalDeadlineAllDayOrCurrent(),
+                notice.originalRevisionOrCurrent());
     }
 
     private static Map<String, Long> sourceIdsByName(List<NoticeSource> sources) {
