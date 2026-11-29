@@ -103,4 +103,22 @@ class ForecastCalculatorTest {
         assertThat(pred.expectedFrom()).isEqualTo(LocalDate.of(2027, 2, 19));
         assertThat(pred.expectedTo()).isEqualTo(LocalDate.of(2027, 2, 23));
     }
+
+    @Test
+    void 최근_학기에_끝_날짜가_없으면_작년_끝_날짜에_1년을_더해_그_학기를_예측한다() {
+        List<TermCalendar> withoutEnd = TERMS.stream()
+                .map(t -> t.getTerm().equals("2027-1") ? TermCalendar.of("2027-1", t.getStartDate(), null) : t)
+                .toList();
+        List<ForecastNoticeRow> rows = List.of(
+                notice(1, LocalDate.of(2026, 6, 12)), // 2026-1 end(6/22) -10
+                notice(2, LocalDate.of(2026, 12, 10))); // 2026-2 end(12/20) -10
+
+        ForecastCalculator.Prediction pred = ForecastCalculator.predict(
+                SeriesAnchor.TERM_END, rows, withoutEnd, LocalDate.of(2026, 11, 29));
+
+        // 2027-1 끝 = 2026-06-22 + 1년 = 2027-06-22, -10일 = 2027-06-12, ±2일. 2027-2로 건너뛰지 않는다.
+        assertThat(pred.expectedFrom()).isEqualTo(LocalDate.of(2027, 6, 10));
+        assertThat(pred.expectedTo()).isEqualTo(LocalDate.of(2027, 6, 14));
+        assertThat(withoutEnd.getLast().getEndDate()).isNull();
+    }
 }

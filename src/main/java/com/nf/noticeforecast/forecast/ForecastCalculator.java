@@ -146,7 +146,11 @@ public final class ForecastCalculator {
         return anchor == SeriesAnchor.TERM_START ? term.getStartDate() : term.getEndDate();
     }
 
-    /** DB에 다음 학기 학사일정이 아직 없으면 작년 같은 학기 날짜에 1년을 더해 추정한다(11/29 결정). */
+    /**
+     * DB에 다음 학기 학사일정이 아직 없으면 작년 같은 학기 날짜에 1년을 더해 추정한다(11/29 결정).
+     * 가장 최근 학기가 시작일만 있고 끝(방학 시작 전날)이 아직 없을 때도 끝을 같은 방식으로 채운다.
+     * 그러지 않으면 학기 끝 기준 계열이 그 학기를 건너뛰어 1년 뒤로 예측된다. DB 엔티티는 바꾸지 않고 복사본을 쓴다.
+     */
     static List<TermCalendar> withEstimatedNextTerms(List<TermCalendar> sortedTerms) {
         if (sortedTerms.isEmpty()) {
             return List.of();
@@ -166,6 +170,14 @@ public final class ForecastCalculator {
             semester = Integer.parseInt(parts[1]);
         } catch (NumberFormatException e) {
             return extended;
+        }
+        TermCalendar latestTerm = sortedTerms.getLast();
+        TermCalendar latestPrevYear = byCode.get((year - 1) + "-" + semester);
+        if (latestTerm.getEndDate() == null && latestPrevYear != null && latestPrevYear.getEndDate() != null) {
+            TermCalendar filled = TermCalendar.of(latest, latestTerm.getStartDate(),
+                    latestPrevYear.getEndDate().plusYears(1));
+            extended.set(extended.size() - 1, filled);
+            byCode.put(latest, filled);
         }
         for (int i = 0; i < 2; i++) {
             if (semester == 1) {
