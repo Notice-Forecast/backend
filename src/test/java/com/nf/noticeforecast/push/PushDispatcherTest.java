@@ -42,7 +42,7 @@ class PushDispatcherTest {
     }
 
     @Test
-    void 보내면_제목과_본문을_포함해_기록을_남기고_페이로드에_빠른_동작이_들어간다() {
+    void 보내면_제목과_본문을_포함해_기록을_남기고_새_공지에만_빠른_동작이_들어간다() {
         when(sender.send(any(), anyString())).thenReturn(new PushSender.Result(PushSender.Outcome.SENT, 201));
 
         assertThat(dispatcher.dispatch(device, payload, null, 2)).isEqualTo(PushDispatcher.Delivery.SENT);
@@ -52,6 +52,10 @@ class PushDispatcherTest {
         assertThat(captor.getValue().getTitle()).isEqualTo("마감 임박");
         assertThat(captor.getValue().getBody()).isEqualTo("본문");
         assertThat(captor.getValue().isSimulated()).isFalse();
+        verify(sender).send(any(), org.mockito.ArgumentMatchers.contains("\"actions\":[]"));
+
+        PushPayload newNotice = PushPayload.forNotice(PushType.NEW_NOTICE, "기숙사 입사 신청", "요약", 2048L);
+        assertThat(dispatcher.dispatch(device, newNotice, null, 0)).isEqualTo(PushDispatcher.Delivery.SENT);
         verify(sender).send(any(), org.mockito.ArgumentMatchers.contains("\"actions\":[\"PLANNED\",\"DISMISSED\"]"));
     }
 

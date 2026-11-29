@@ -71,11 +71,20 @@ class NoticeAlertsTest {
     }
 
     @Test
-    void 마감_임박_제목은_오늘_내일과_시각을_붙인다() {
-        assertThat(NoticeAlerts.deadlineTitle(new NoticeAlertRow(10L, "계절학기 수강신청", null,
-                Instant.parse("2026-11-28T09:00:00Z"), false, 1, null), NOW)).isEqualTo("계절학기 수강신청 오늘 18:00 마감");
-        assertThat(NoticeAlerts.deadlineTitle(new NoticeAlertRow(10L, "계절학기 수강신청", null,
-                Instant.parse("2026-11-28T15:00:00Z"), true, 1, null), NOW)).isEqualTo("계절학기 수강신청 내일까지");
+    void 마감_임박과_준비_시작과_공지_변경_문구는_제목이_공지명이고_본문에_핵심_내용을_넣는다() {
+        assertThat(NoticeAlerts.deadlineBody(new NoticeAlertRow(10L, "계절학기 수강신청", null,
+                Instant.parse("2026-11-28T09:00:00Z"), false, 1, null), NOW)).isEqualTo("오늘 18:00 마감이에요");
+        assertThat(NoticeAlerts.deadlineBody(new NoticeAlertRow(10L, "계절학기 수강신청", null,
+                Instant.parse("2026-11-28T15:00:00Z"), true, 1, null), NOW)).isEqualTo("내일까지예요");
+        assertThat(NoticeAlerts.prepStartBody(new NoticeAlertRow(10L, "[학사지원팀] 계절학기 수강신청", "학사지원팀",
+                Instant.parse("2026-11-28T09:00:00Z"), false, 1, null)))
+                .isEqualTo("오늘부터 준비하세요 · 마감 11/28 18:00");
+        assertThat(NoticeAlerts.prepStartBody(new NoticeAlertRow(10L, "계절학기 수강신청", null, null, false, 1, null)))
+                .isEqualTo("오늘부터 준비하세요.");
+
+        Notice changed = notice(NOW, null, false, card());
+        ReflectionTestUtils.setField(changed, "changeSummary", "신청 마감이 11/16에서 11/18로 바뀌었어요.");
+        assertThat(NoticeAlerts.changedBody(changed)).isEqualTo("신청 마감이 11/16에서 11/18로 바뀌었어요.");
     }
 
     @Test
