@@ -37,16 +37,17 @@ public record NoticeDetailResponse(
                 requiredMode = Schema.RequiredMode.REQUIRED) String changeSummary,
         @Schema(description = "revision이 오른 기록, 최신순", requiredMode = Schema.RequiredMode.REQUIRED) List<Change> changes,
         @JsonInclude(JsonInclude.Include.NON_NULL)
-        @Schema(description = "같은 계열의 직전 회차 비교. 계열이 없거나 직전 회차가 없으면 필드를 생략") PreviousRound previousRound,
+        @Schema(description = "같은 계열의 직전 회차 비교. 계열이 없거나 직전 회차가 없거나, 둘 다 카드가 있고 자격 조건·서류가 같으면 필드를 생략")
+        PreviousRound previousRound,
         @Schema(nullable = true, example = "PLANNED", requiredMode = Schema.RequiredMode.REQUIRED) MyStatus myStatus
 ) {
 
     public record PreviousRound(
             @Schema(example = "812", requiredMode = Schema.RequiredMode.REQUIRED) Long noticeId,
             @Schema(example = "2026-05-26T00:00:00+09:00", requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime postedAt,
-            @Schema(description = "직전 회차와 달라진 항목(자격 조건·서류). 카드가 없거나 같으면 빈 배열",
+            @Schema(description = "직전 회차와 달라진 항목(자격 조건·서류). 카드가 없으면 빈 배열",
                     requiredMode = Schema.RequiredMode.REQUIRED) List<Difference> differences,
-            @Schema(example = "지난 회차는 5/30 마감이었어요. 자격 조건과 서류는 같아요.",
+            @Schema(example = "자격 조건이 바뀌었어요.",
                     requiredMode = Schema.RequiredMode.REQUIRED) String summary
     ) {
     }

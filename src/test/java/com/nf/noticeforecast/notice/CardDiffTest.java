@@ -120,6 +120,5 @@ class CardDiffTest {
         List<CardChange> diffs = CardDiff.diffForPreviousRound(prev, curr);
 
         assertThat(diffs).extracting(CardChange::field).containsExactly(CardDiff.CONDITIONS);
-        assertThat(CardDiff.scheduleDateValue(prev, "APPLY_END")).isEqualTo("2026-05-30");
     }
 }

@@ -53,8 +53,7 @@ public final class CardDiff {
 
     /**
      * 같은 계열의 직전 회차와 비교한다(CLAUDE.md 8.4, 11/28·11/29 결정).
-     * 학기가 달라지면 마감 날짜는 당연히 다르므로, 직전 회차의 마감은 요약 문구로만 안내하고
-     * 차이 항목(differences)은 자격 조건·서류만 8.4와 같은 규칙으로 비교한다.
+     * 학기가 달라지면 마감 날짜는 당연히 다르므로, 자격 조건·서류만 8.4와 같은 규칙으로 비교한다.
      */
     public static List<CardChange> diffForPreviousRound(Card previous, Card current) {
         if (previous == null || current == null) {
@@ -64,29 +63,6 @@ public final class CardDiff {
         addIfChanged(changes, CONDITIONS, conditionsValue(previous), conditionsValue(current));
         addIfChanged(changes, DOCUMENTS, documentsValue(previous), documentsValue(current));
         return changes;
-    }
-
-    static String scheduleDateValue(Card card, String type) {
-        List<String> values = card.schedule().stream()
-                .filter(item -> type.equals(item.type()))
-                .map(ScheduleItem::at)
-                .filter(Objects::nonNull)
-                .map(CardDiff::dateOnly)
-                .sorted()
-                .toList();
-        return values.isEmpty() ? null : String.join(", ", values);
-    }
-
-    private static String dateOnly(String at) {
-        String value = at.strip();
-        if (value.length() <= 10) {
-            return value;
-        }
-        try {
-            return OffsetDateTime.parse(value).atZoneSameInstant(KoreanTime.ZONE).toLocalDate().toString();
-        } catch (DateTimeParseException e) {
-            return value.substring(0, 10);
-        }
     }
 
     private static void addIfChanged(List<CardChange> changes, String field, String before, String after) {
