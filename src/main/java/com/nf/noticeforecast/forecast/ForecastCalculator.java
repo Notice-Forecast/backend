@@ -142,6 +142,18 @@ public final class ForecastCalculator {
         return matched;
     }
 
+    /**
+     * 게시일이 속한 학기 코드(예: "2026-2"). {@code sortedTerms}는 startDate 오름차순(추정 학기 포함 가능).
+     * 학사일정이 없는 해(2019·2020 등)는 연도·월로 1/2학기를 나눈다.
+     */
+    public static String termOfSorted(LocalDate posted, List<TermCalendar> sortedTerms) {
+        TermCalendar matched = assignTerm(posted, sortedTerms);
+        if (matched != null) {
+            return matched.getTerm();
+        }
+        return posted.getYear() + "-" + (posted.getMonthValue() <= 7 ? 1 : 2);
+    }
+
     static LocalDate anchorDate(TermCalendar term, SeriesAnchor anchor) {
         return anchor == SeriesAnchor.TERM_START ? term.getStartDate() : term.getEndDate();
     }
@@ -151,7 +163,7 @@ public final class ForecastCalculator {
      * 가장 최근 학기가 시작일만 있고 끝(방학 시작 전날)이 아직 없을 때도 끝을 같은 방식으로 채운다.
      * 그러지 않으면 학기 끝 기준 계열이 그 학기를 건너뛰어 1년 뒤로 예측된다. DB 엔티티는 바꾸지 않고 복사본을 쓴다.
      */
-    static List<TermCalendar> withEstimatedNextTerms(List<TermCalendar> sortedTerms) {
+    public static List<TermCalendar> withEstimatedNextTerms(List<TermCalendar> sortedTerms) {
         if (sortedTerms.isEmpty()) {
             return List.of();
         }

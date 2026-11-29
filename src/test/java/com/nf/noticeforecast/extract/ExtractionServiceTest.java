@@ -99,6 +99,7 @@ class ExtractionServiceTest {
         assertThat(report.extracted()).isEqualTo(1);
         assertThat(done.getCard().kind()).isEqualTo("INFO");
         assertThat(done.getKind()).isEqualTo("INFO");
+        assertThat(done.getExtractionModel()).isEqualTo("haiku");
         assertThat(done.getRevision()).isEqualTo(revisionBefore);
         assertThat(done.getChangeSummary()).isNull();
         verify(noticeChangeRepository, never()).saveAll(any());

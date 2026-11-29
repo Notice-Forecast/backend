@@ -291,7 +291,7 @@ public class ExtractionService {
                         CardExtractor.Deadline deadline = e.deadline();
                         if (upgrade) {
                             fresh.replaceCard(e.card(), deadline == null ? null : deadline.at(),
-                                    deadline != null && deadline.allDay(), now);
+                                    deadline != null && deadline.allDay(), e.model(), now);
                             noticeRepository.save(fresh);
                             return null;
                         }
@@ -299,6 +299,7 @@ public class ExtractionService {
                                 e.card(),
                                 deadline == null ? null : deadline.at(),
                                 deadline != null && deadline.allDay(),
+                                e.model(),
                                 now);
                         noticeRepository.save(fresh);
                         if (!changes.isEmpty()) {
