@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -41,6 +42,18 @@ public final class ForecastCalculator {
                              String reason, List<Round> past, double meanOffsetDays, double stdDevDays) {
     }
 
+    /**
+     * 시드 계열 하나의 백테스트 결과(CLAUDE.md 10장).
+     *
+     * @param offsetDays 실제 게시일 - 예측 중심(일). EARLY는 음수, LATE는 양수, MISSING은 null
+     */
+    public record BacktestEntry(LocalDate predictedFrom, LocalDate predictedTo, LocalDate actual,
+                                BacktestOutcome result, Integer offsetDays) {
+    }
+
+    private record Stats(double mean, double stdDev, long roundedMean, long halfWidth) {
+    }
+
     public static Prediction predict(SeriesAnchor anchor, List<ForecastNoticeRow> notices,
                                      List<TermCalendar> terms, LocalDate today) {
         if (anchor == null || terms.isEmpty()) {
@@ -54,6 +67,91 @@ public final class ForecastCalculator {
             return empty();
         }
 
+        Stats stats = stats(rounds);
+        Set<String> postedTerms = rounds.stream().map(Round::term).collect(Collectors.toSet());
+        List<TermCalendar> candidates = withEstimatedNextTerms(sortedTerms);
+        LocalDate expectedFrom = null;
+        LocalDate expectedTo = null;
+        for (TermCalendar term : candidates) {
+            if (postedTerms.contains(term.getTerm())) {
+                continue;
+            }
+            LocalDate anchorDate = anchorDate(term, anchor);
+            if (anchorDate == null) {
+                continue;
+            }
+            LocalDate center = anchorDate.plusDays(stats.roundedMean());
+            LocalDate from = center.minusDays(stats.halfWidth());
+            LocalDate to = center.plusDays(stats.halfWidth());
+            if (!to.isBefore(today)) {
+                expectedFrom = from;
+                expectedTo = to;
+                break;
+            }
+        }
+
+        int count = rounds.size();
+        ForecastConfidence confidence = count <= 2 ? ForecastConfidence.LOW
+                : (stats.stdDev() <= MAX_HALF_WIDTH ? ForecastConfidence.HIGH : ForecastConfidence.MEDIUM);
+        List<Round> latestFirst = new ArrayList<>(rounds);
+        latestFirst.sort(Comparator.comparing(Round::postedAt).reversed().thenComparing(Round::noticeId, Comparator.reverseOrder()));
+        return new Prediction(expectedFrom, expectedTo, confidence, reasonText(anchor, count, stats.roundedMean()),
+                latestFirst, stats.mean(), stats.stdDev());
+    }
+
+    /**
+     * 마지막 회차를 정답으로 두고 그 이전 회차만으로 다음 학기를 예측해 판정한다(CLAUDE.md 10장, 11/28 결정).
+     * 회차가 2회 미만이거나 기준점이 없으면 제외한다. 예측한 학기에 실제 회차가 없으면 MISSING.
+     * 실제 게시일이 예측 중심 ±7일 안이면 HIT, 밖이면 EARLY/LATE.
+     */
+    public static Optional<BacktestEntry> backtest(SeriesAnchor anchor, List<ForecastNoticeRow> notices,
+                                                   List<TermCalendar> terms) {
+        if (anchor == null || terms.isEmpty()) {
+            return Optional.empty();
+        }
+        List<TermCalendar> sortedTerms = terms.stream()
+                .sorted(Comparator.comparing(TermCalendar::getStartDate))
+                .toList();
+        List<Round> rounds = firstRoundPerTerm(anchor, notices, sortedTerms);
+        if (rounds.size() < 2) {
+            return Optional.empty();
+        }
+        Round lastRound = rounds.getLast();
+        List<Round> priorRounds = rounds.subList(0, rounds.size() - 1);
+        Stats stats = stats(priorRounds);
+
+        String lastPriorTermCode = priorRounds.getLast().term();
+        LocalDate lastPriorStart = sortedTerms.stream()
+                .filter(t -> t.getTerm().equals(lastPriorTermCode))
+                .map(TermCalendar::getStartDate)
+                .findFirst()
+                .orElse(null);
+        if (lastPriorStart == null) {
+            return Optional.empty();
+        }
+        List<TermCalendar> candidates = withEstimatedNextTerms(sortedTerms);
+        TermCalendar predictedTerm = candidates.stream()
+                .filter(t -> t.getStartDate().isAfter(lastPriorStart) && anchorDate(t, anchor) != null)
+                .findFirst()
+                .orElse(null);
+        if (predictedTerm == null) {
+            return Optional.empty();
+        }
+
+        LocalDate center = anchorDate(predictedTerm, anchor).plusDays(stats.roundedMean());
+        LocalDate from = center.minusDays(stats.halfWidth());
+        LocalDate to = center.plusDays(stats.halfWidth());
+        if (!lastRound.term().equals(predictedTerm.getTerm())) {
+            return Optional.of(new BacktestEntry(from, to, null, BacktestOutcome.MISSING, null));
+        }
+        LocalDate actual = lastRound.postedAt();
+        long diff = ChronoUnit.DAYS.between(center, actual);
+        BacktestOutcome outcome = Math.abs(diff) <= MAX_HALF_WIDTH ? BacktestOutcome.HIT
+                : (diff < 0 ? BacktestOutcome.EARLY : BacktestOutcome.LATE);
+        return Optional.of(new BacktestEntry(from, to, actual, outcome, (int) diff));
+    }
+
+    private static Stats stats(List<Round> rounds) {
         int count = rounds.size();
         double sumW = 0;
         double sumWX = 0;
@@ -76,37 +174,8 @@ public final class ForecastCalculator {
             variance += weights[i] * diff * diff;
         }
         double stdDev = Math.sqrt(variance / sumW);
-
         long halfWidth = Math.min(MAX_HALF_WIDTH, Math.max(MIN_HALF_WIDTH, Math.round(stdDev)));
-        long roundedMean = Math.round(mean);
-        Set<String> postedTerms = rounds.stream().map(Round::term).collect(Collectors.toSet());
-        List<TermCalendar> candidates = withEstimatedNextTerms(sortedTerms);
-        LocalDate expectedFrom = null;
-        LocalDate expectedTo = null;
-        for (TermCalendar term : candidates) {
-            if (postedTerms.contains(term.getTerm())) {
-                continue;
-            }
-            LocalDate anchorDate = anchorDate(term, anchor);
-            if (anchorDate == null) {
-                continue;
-            }
-            LocalDate center = anchorDate.plusDays(roundedMean);
-            LocalDate from = center.minusDays(halfWidth);
-            LocalDate to = center.plusDays(halfWidth);
-            if (!to.isBefore(today)) {
-                expectedFrom = from;
-                expectedTo = to;
-                break;
-            }
-        }
-
-        ForecastConfidence confidence = count <= 2 ? ForecastConfidence.LOW
-                : (stdDev <= MAX_HALF_WIDTH ? ForecastConfidence.HIGH : ForecastConfidence.MEDIUM);
-        List<Round> latestFirst = new ArrayList<>(rounds);
-        latestFirst.sort(Comparator.comparing(Round::postedAt).reversed().thenComparing(Round::noticeId, Comparator.reverseOrder()));
-        return new Prediction(expectedFrom, expectedTo, confidence, reasonText(anchor, count, roundedMean),
-                latestFirst, mean, stdDev);
+        return new Stats(mean, stdDev, Math.round(mean), halfWidth);
     }
 
     static List<Round> firstRoundPerTerm(SeriesAnchor anchor, List<ForecastNoticeRow> notices,

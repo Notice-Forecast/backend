@@ -3,6 +3,7 @@ package com.nf.noticeforecast.metrics;
 import com.nf.noticeforecast.device.Device;
 import com.nf.noticeforecast.device.EnrollmentStatus;
 import com.nf.noticeforecast.extract.LlmProperties;
+import com.nf.noticeforecast.forecast.BacktestService;
 import com.nf.noticeforecast.global.error.BusinessException;
 import com.nf.noticeforecast.global.error.ErrorCode;
 import com.nf.noticeforecast.global.error.InvalidFieldException;
@@ -45,6 +46,7 @@ public class MetricsService {
     private final NoticeSourceRepository sourceRepository;
     private final MetricsRunRepository runRepository;
     private final MetricsReviewRepository reviewRepository;
+    private final BacktestService backtestService;
     private final LlmProperties llmProperties;
     private final Clock clock;
 
@@ -61,15 +63,19 @@ public class MetricsService {
         Map<Long, MetricsCalculator.Review> reviews = reviewRepository.findAll().stream()
                 .collect(Collectors.toMap(MetricsReview::getArticleNo, r -> new MetricsCalculator.Review(
                         r.getTargetCorrect(), r.getDocumentsMatched(), r.getNoticeRevision())));
+        MetricsReport.Forecast forecast = backtestService.summary();
         MetricsReport report = MetricsCalculator.compute(llmProperties.model(), samples, personas, reviews,
-                alerts(personas, sources, now));
+                forecast, alerts(personas, sources, now));
         return MetricsResponse.of(runRepository.save(MetricsRun.of(report, now)));
     }
 
     @Transactional(readOnly = true)
     public MetricsResponse latest() {
         return runRepository.findFirstByOrderByComputedAtDescIdDesc()
-                .map(MetricsResponse::of)
+                .map(run -> {
+                    MetricsReport.Forecast live = backtestService.summary();
+                    return MetricsResponse.of(run, live != null ? live : run.getReport().forecast());
+                })
                 .orElseGet(MetricsResponse::empty);
     }
 

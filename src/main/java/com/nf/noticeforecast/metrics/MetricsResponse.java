@@ -20,9 +20,13 @@ public record MetricsResponse(
         List<MetricsReport.AlertVolume> alerts) {
 
     static MetricsResponse of(MetricsRun run) {
+        return of(run, run.getReport().forecast());
+    }
+
+    static MetricsResponse of(MetricsRun run, MetricsReport.Forecast forecast) {
         MetricsReport report = run.getReport();
         return new MetricsResponse(KoreanTime.from(run.getComputedAt()), report.model(), report.samples(),
-                report.extraction(), report.verdict(), report.hiddenWhileEligible(), report.forecast(), report.alerts());
+                report.extraction(), report.verdict(), report.hiddenWhileEligible(), forecast, report.alerts());
     }
 
     static MetricsResponse empty() {
