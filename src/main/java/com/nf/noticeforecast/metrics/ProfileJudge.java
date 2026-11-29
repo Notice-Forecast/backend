@@ -16,6 +16,7 @@ import java.util.Set;
  *   <li>학과는 주전공이 맞으면 충족, 추가 전공만 맞으면 확인 불가(조건부), 둘 다 아니면 불충족. NOT_IN은 주전공이 걸리면 불충족,
  *   추가 전공만 걸리면 확인 불가. 이름은 가운뎃점·공백을 빼고 비교.</li>
  *   <li>복학 예정(RETURNING)은 학적 조건에서 휴학생(LEAVE)으로도 본다.</li>
+ *   <li>안내형(INFO)은 조건을 보지 않고 해당이다. 기숙사생 조건(DORM_RESIDENT)은 확인 불가다(11/29 결정).</li>
  * </ul>
  */
 public final class ProfileJudge {
@@ -28,6 +29,10 @@ public final class ProfileJudge {
     public static Verdict judge(Card card, Persona persona) {
         if (Boolean.FALSE.equals(card.forStudents())) {
             return Verdict.HIDDEN;
+        }
+        // 안내형은 자격 판정을 하지 않는다(CLAUDE.md 16.1, 11/29 결정).
+        if (card.infoKind()) {
+            return Verdict.ELIGIBLE;
         }
         boolean unknown = false;
         for (CardCondition condition : card.conditions()) {
@@ -53,7 +58,8 @@ public final class ProfileJudge {
                     : number(op, values, BigDecimal.valueOf(persona.grade()));
             case "GPA" -> persona.gpa() == null ? Result.UNKNOWN : number(op, values, BigDecimal.valueOf(persona.gpa()));
             case "ENROLLMENT_STATUS" -> enrollment(op, values, persona.enrollmentStatus());
-            case "DORM_RESIDENT" -> flag(op, values, persona.dormResident());
+            // 프로필이 "기숙사생 여부"에서 "기숙사 공지 보기 O/X"로 바뀌어 기숙사생 조건은 판정할 수 없다(CLAUDE.md 16.4).
+            case "DORM_RESIDENT" -> Result.UNKNOWN;
             case "INTERNATIONAL" -> flag(op, values, persona.international());
             default -> Result.UNKNOWN;
         };

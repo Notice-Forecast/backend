@@ -39,15 +39,25 @@ public final class CardSchema {
                 "note", Map.of("type", List.of("string", "null"))),
                 List.of("name", "type", "note"));
 
-        return object(Map.of(
-                "summary", Map.of("type", "string"),
-                "forStudents", Map.of("type", "boolean"),
-                "conditions", Map.of("type", "array", "items", condition),
-                "schedule", Map.of("type", "array", "items", scheduleItem),
-                "documents", Map.of("type", "array", "items", document),
-                "howToApply", Map.of("type", List.of("string", "null"))),
-                List.of("summary", "forStudents", "conditions", "schedule", "documents", "howToApply"));
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put(READABLE, Map.of("type", "boolean"));
+        properties.put("summary", Map.of("type", "string"));
+        properties.put("forStudents", Map.of("type", "boolean"));
+        properties.put("kind", enumOf(CardEnums.KINDS));
+        properties.put("category", enumOf(CardEnums.TOPICS));
+        properties.put("conditions", Map.of("type", "array", "items", condition));
+        properties.put("schedule", Map.of("type", "array", "items", scheduleItem));
+        properties.put("documents", Map.of("type", "array", "items", document));
+        properties.put("howToApply", Map.of("type", List.of("string", "null")));
+        properties.put("contact", Map.of("type", List.of("string", "null")));
+        return object(properties, List.copyOf(properties.keySet()));
     }
+
+    /**
+     * AI가 공지 내용을 알 수 있었는지(CLAUDE.md 16.3). false면 카드를 만들지 않고 원문 확인 필요로 둔다.
+     * 저장하는 카드에는 넣지 않는 응답 전용 필드다.
+     */
+    public static final String READABLE = "readable";
 
     private static Map<String, Object> object(Map<String, Object> properties, List<String> order) {
         Map<String, Object> ordered = new LinkedHashMap<>();

@@ -34,6 +34,18 @@ class PrepScheduleTest {
     }
 
     @Test
+    void 안내형은_마감이_있어도_준비_시작을_만들지_않는다() {
+        Card info = new Card("요약", true, List.of(), List.of(aiPrep("2026-11-18"), DEADLINE),
+                List.of(document("RECOMMENDATION")), null, "INFO", "GENERAL", null);
+
+        Card result = prepSchedule.apply(info, POSTED);
+
+        assertThat(prepOf(result)).isNull();
+        assertThat(result.schedule()).containsExactly(DEADLINE);
+        assertThat(result.kind()).isEqualTo("INFO");
+    }
+
+    @Test
     void 기본_소요일이_AI_제안보다_이르면_규칙을_쓴다() {
         Card result = prepSchedule.apply(card(List.of(aiPrep("2026-11-18"), DEADLINE),
                 List.of(document("RECOMMENDATION"))), POSTED);

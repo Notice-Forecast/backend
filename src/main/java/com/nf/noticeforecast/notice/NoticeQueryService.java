@@ -54,12 +54,20 @@ public class NoticeQueryService {
     private final EntityManager entityManager;
     private final Clock clock;
 
-    public record ListQuery(NoticeCategory category, boolean openOnly, Instant updatedSince, MyStatus myStatus,
-                            boolean includeDismissed, String cursor, Integer size) {
+    /**
+     * @param myStatuses 내 상태 필터. 비어 있으면 신청 완료·관심 없음을 뺀 기본 목록(11/29 결정)
+     * @param kind       공지 종류 필터. null이면 모두
+     */
+    public record ListQuery(NoticeCategory category, boolean openOnly, Instant updatedSince, List<MyStatus> myStatuses,
+                            boolean includeDismissed, String cursor, Integer size, NoticeKind kind) {
+
+        public ListQuery {
+            myStatuses = myStatuses == null ? List.of() : List.copyOf(myStatuses);
+        }
     }
 
     public NoticeListResponse list(Device device, ListQuery query) {
-        if (query.myStatus() != null && device == null) {
+        if (!query.myStatuses().isEmpty() && device == null) {
             throw new BusinessException(ErrorCode.DEVICE_REQUIRED);
         }
         int size = query.size() == null ? DEFAULT_SIZE : query.size();
@@ -89,7 +97,7 @@ public class NoticeQueryService {
     /** 목록에 필요한 컬럼만 읽은 행. 본문·첨부 텍스트는 크기가 커서 목록에서는 읽지 않는다. */
     record NoticeRow(Long id, Long sourceId, String title, String department, String category, Instant postedAt,
                      Instant deadlineAt, boolean deadlineAllDay, int revision, String extractionStatus,
-                     String extractionReason, String changeSummary, Card card) {
+                     String extractionReason, String changeSummary, Card card, String kind, String topic) {
     }
 
     /** 커서 방식이라 전체 개수는 필요 없어서 COUNT 없이 limit 개만 받는다. */
@@ -98,7 +106,8 @@ public class NoticeQueryService {
         CriteriaQuery<Tuple> cq = cb.createTupleQuery();
         Root<Notice> root = cq.from(Notice.class);
         List<String> columns = List.of("id", "sourceId", "title", "department", "category", "postedAt", "deadlineAt",
-                "deadlineAllDay", "revision", "extractionStatus", "extractionReason", "changeSummary", "card");
+                "deadlineAllDay", "revision", "extractionStatus", "extractionReason", "changeSummary", "card", "kind",
+                "topic");
         cq.multiselect(columns.stream().<Selection<?>>map(name -> root.get(name).alias(name)).toList())
                 .where(spec.toPredicate(root, cq, cb))
                 .orderBy(cb.desc(root.get("postedAt")), cb.desc(root.get("id")));
@@ -109,7 +118,7 @@ public class NoticeQueryService {
                         t.get("deadlineAt", Instant.class), t.get("deadlineAllDay", Boolean.class),
                         t.get("revision", Integer.class), t.get("extractionStatus", String.class),
                         t.get("extractionReason", String.class), t.get("changeSummary", String.class),
-                        t.get("card", Card.class)))
+                        t.get("card", Card.class), t.get("kind", String.class), t.get("topic", String.class)))
                 .toList();
     }
 
@@ -121,7 +130,8 @@ public class NoticeQueryService {
                 : noticeStatusRepository.findById(new NoticeStatus.Key(device.getId(), id))
                         .map(NoticeStatus::getStatus).orElse(null);
         return new NoticeDetailResponse(
-                notice.getId(), notice.getArticleNo(), notice.getTitle(), notice.getDepartment(), sourceName,
+                notice.getId(), notice.getArticleNo(), DisplayTitles.clean(notice.getTitle(), notice.getDepartment()),
+                notice.getDepartment(), sourceName,
                 notice.getCategory(), KoreanTime.from(notice.getPostedAt()), notice.getSourceUrl(),
                 deadlineText(notice), notice.getAttachments() == null ? List.of() : notice.getAttachments(),
                 notice.getRevision(), KoreanTime.from(notice.getUpdatedAt()), false,
@@ -156,7 +166,6 @@ public class NoticeQueryService {
 
     Specification<Notice> spec(ListQuery query, NoticeCursor cursor, Set<Long> visibleSources, Device device,
                                Instant now) {
-        Instant todayStart = LocalDate.ofInstant(now, KoreanTime.ZONE).atStartOfDay(KoreanTime.ZONE).toInstant();
         return (root, criteriaQuery, cb) -> {
             List<Predicate> where = new ArrayList<>();
             // 예보용 과거 이력(본문을 받지 않은 PENDING 글)만 목록에서 뺀다. 명단성 공지(NEEDS_ORIGINAL)는 포함한다.
@@ -167,21 +176,24 @@ public class NoticeQueryService {
             if (query.category() != null) {
                 where.add(cb.equal(root.get("category"), query.category().name()));
             }
+            if (query.kind() != null) {
+                where.add(cb.equal(root.get("kind"), query.kind().name()));
+            }
+            // 닫히는 시각은 종류별 규칙(신청형은 마감, 안내형은 마지막 일정 또는 게시 7일)으로 저장해 둔다(CLAUDE.md 16.2).
             if (query.openOnly()) {
-                where.add(cb.or(
-                        cb.isNull(root.get("deadlineAt")),
-                        cb.and(cb.isFalse(root.get("deadlineAllDay")), cb.greaterThan(root.get("deadlineAt"), now)),
-                        cb.and(cb.isTrue(root.get("deadlineAllDay")),
-                                cb.greaterThanOrEqualTo(root.get("deadlineAt"), todayStart))));
+                where.add(cb.or(cb.isNull(root.get("closesAt")), cb.greaterThan(root.get("closesAt"), now)));
             }
             if (query.updatedSince() != null) {
                 where.add(cb.greaterThanOrEqualTo(root.get("updatedAt"), query.updatedSince()));
             }
             if (device != null) {
-                if (query.myStatus() != null) {
-                    where.add(cb.exists(statusSubquery(root, criteriaQuery, cb, device, query.myStatus())));
-                } else if (!query.includeDismissed()) {
-                    where.add(cb.not(cb.exists(statusSubquery(root, criteriaQuery, cb, device, MyStatus.DISMISSED))));
+                if (!query.myStatuses().isEmpty()) {
+                    where.add(cb.exists(statusSubquery(root, criteriaQuery, cb, device, query.myStatuses())));
+                } else {
+                    // 신청 완료는 "정리한 공지" 탭으로 옮겨 기본 목록에서 뺀다(11/29 결정).
+                    List<MyStatus> hidden = query.includeDismissed() ? List.of(MyStatus.APPLIED)
+                            : List.of(MyStatus.APPLIED, MyStatus.DISMISSED);
+                    where.add(cb.not(cb.exists(statusSubquery(root, criteriaQuery, cb, device, hidden))));
                 }
             }
             if (cursor != null) {
@@ -194,13 +206,13 @@ public class NoticeQueryService {
     }
 
     private static Subquery<Long> statusSubquery(Root<Notice> root, CriteriaQuery<?> query, CriteriaBuilder cb,
-                                                 Device device, MyStatus status) {
+                                                 Device device, List<MyStatus> statuses) {
         Subquery<Long> sub = query.subquery(Long.class);
         var s = sub.from(NoticeStatus.class);
         return sub.select(s.get("noticeId")).where(
                 cb.equal(s.get("noticeId"), root.get("id")),
                 cb.equal(s.get("deviceId"), device.getId()),
-                cb.equal(s.get("status"), status.name()));
+                s.get("status").in(statuses.stream().map(MyStatus::name).toList()));
     }
 
     private Map<Long, NoticeStatus> statusesOf(Device device, List<Long> noticeIds) {
@@ -217,15 +229,38 @@ public class NoticeQueryService {
         List<ConditionSummary> conditions = card == null ? List.of()
                 : card.conditions().stream().map(c -> new ConditionSummary(c.field(), c.op(), c.values())).toList();
         return new NoticeListItem(
-                row.id(), row.title(), row.department(), source == null ? null : source.getName(),
+                row.id(), DisplayTitles.clean(row.title(), row.department()), row.department(),
+                source == null ? null : source.getName(),
                 row.category() == null ? null : NoticeCategory.valueOf(row.category()),
-                KoreanTime.from(row.postedAt()), deadlineText(row.deadlineAt(), row.deadlineAllDay()), row.revision(),
+                NoticeKind.from(row.kind()), row.topic(),
+                KoreanTime.from(row.postedAt()), deadlineText(row.deadlineAt(), row.deadlineAllDay()),
+                prepStartText(card), row.revision(),
                 !row.postedAt().isBefore(now.minus(NEW_WINDOW)), ExtractionStatus.valueOf(row.extractionStatus()),
                 row.extractionReason() == null ? null : ExtractionReason.valueOf(row.extractionReason()),
                 row.changeSummary(),
                 card == null ? null : card.forStudents(), conditions,
                 status == null ? null : status.getStatus(),
                 status == null ? null : KoreanTime.from(status.getUpdatedAt()));
+    }
+
+    /** 카드의 준비 시작일(PREP_START). 형식은 deadlineAt과 같다(11/29 결정). 없으면 null */
+    static String prepStartText(Card card) {
+        if (card == null) {
+            return null;
+        }
+        return card.schedule().stream()
+                .filter(item -> item != null && "PREP_START".equals(item.type()) && item.at() != null)
+                .findFirst()
+                .map(item -> {
+                    try {
+                        return Boolean.TRUE.equals(item.allDay()) ? LocalDate.parse(item.at()).toString()
+                                : DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
+                                        KoreanTime.from(OffsetDateTime.parse(item.at()).toInstant()));
+                    } catch (DateTimeParseException e) {
+                        return null;
+                    }
+                })
+                .orElse(null);
     }
 
     static String deadlineText(Notice notice) {

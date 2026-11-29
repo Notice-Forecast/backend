@@ -19,9 +19,13 @@ public final class ServerEligibility {
     private ServerEligibility() {
     }
 
+    /** 안내형(INFO)은 자격 판정을 하지 않아 학부생 대상이면 모두 해당으로 본다(CLAUDE.md 16.1, 11/29 결정). */
     public static boolean notExcluded(Card card, Device device) {
         if (card == null || Boolean.FALSE.equals(card.forStudents())) {
             return false;
+        }
+        if (card.infoKind()) {
+            return true;
         }
         for (CardCondition condition : card.conditions()) {
             if (fails(condition, device)) {

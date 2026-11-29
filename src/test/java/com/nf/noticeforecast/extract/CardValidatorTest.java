@@ -26,7 +26,7 @@ class CardValidatorTest {
 
     private static Card card(List<CardCondition> conditions, List<ScheduleItem> schedule) {
         return new Card("CHUBB 장학생은 11/26까지 신청합니다.", true, conditions, schedule,
-                List.of(new CardDocument("장학금 신청서", "APPLICATION_FORM", null)), null);
+                List.of(new CardDocument("장학금 신청서", "APPLICATION_FORM", null)), null, "APPLY", "SCHOLARSHIP", null);
     }
 
     private static final ScheduleItem APPLY_END = new ScheduleItem("APPLY_END", "신청 마감", "2026-11-26", true, "NOTICE");
@@ -140,7 +140,7 @@ class CardValidatorTest {
 
     @Test
     void requiresForStudents() {
-        Card card = new Card("요약", null, List.of(), List.of(), List.of(), null);
+        Card card = new Card("요약", null, List.of(), List.of(), List.of(), null, "INFO", "GENERAL", null);
 
         assertThat(CardValidator.validate(card, BODY, Map.of())).singleElement().asString().contains("forStudents");
     }

@@ -33,7 +33,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 public class ExtractionService {
 
-    private static final Duration RECENT = Duration.ofDays(30);
     private static final int LOCK_STRIPES = 64;
     /** 공지 하나의 400은 건너뛰되, 연속으로 이만큼 거절되면 우리 요청 문제로 보고 배치를 멈춘다. */
     static final int MAX_CONSECUTIVE_REJECTED = 3;
@@ -45,6 +44,7 @@ public class ExtractionService {
     private final AttachmentCollector attachmentCollector;
     private final LlmProperties llmProperties;
     private final TransactionTemplate transactionTemplate;
+    private final ExtractionWindow extractionWindow;
 
     private final AtomicBoolean batchRunning = new AtomicBoolean(false);
     private final ReentrantLock[] noticeLocks = createLocks();
@@ -67,7 +67,7 @@ public class ExtractionService {
         return noticeLocks[Math.floorMod(Long.hashCode(noticeId), LOCK_STRIPES)];
     }
 
-    /** 최근 30일 글 중 아직 추출하지 않은 공지를 카드로 바꾼다. 호출이 실패한 공지는 PENDING으로 남아 다음 배치에서 다시 시도한다. */
+    /** 이번 학기 개시일 45일 전부터 게시된 글(ExtractionWindow) 중 아직 추출하지 않은 공지를 카드로 바꾼다. 호출이 실패한 공지는 PENDING으로 남아 다음 배치에서 다시 시도한다. */
     public BatchReport extractPending() {
         if (!llmProperties.configured()) {
             log.warn("LLM api key is not set; skip extraction");
@@ -83,7 +83,7 @@ public class ExtractionService {
         int consecutiveRejected = 0;
         try {
             RobotsPolicy robots = attachmentCollector.newRobotsPolicy();
-            for (Long noticeId : noticeRepository.findExtractionCandidateIds(Instant.now().minus(RECENT))) {
+            for (Long noticeId : noticeRepository.findExtractionCandidateIds(extractionWindow.since(Instant.now()))) {
                 CardExtractor.Outcome outcome;
                 try {
                     outcome = extractOne(noticeId, false, robots);

@@ -26,9 +26,7 @@ import com.nf.noticeforecast.push.ServerEligibility;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -54,8 +52,7 @@ public class ForecastService {
     private final Clock clock;
 
     @Transactional(readOnly = true)
-    public ForecastListResponse list(Device device, String query, String interestsRaw) {
-        Set<NoticeCategory> interests = parseInterests(interestsRaw);
+    public ForecastListResponse list(Device device, String query) {
         String normalizedQuery = query == null || query.isBlank() ? null : normalizeQuery(query);
         List<ForecastSeries> seeds = seriesRepository.findAllBySeedTrueOrderByIdAsc();
         if (seeds.isEmpty()) {
@@ -85,7 +82,7 @@ public class ForecastService {
                 following.add(new FollowingItem(series.getId(), series.getName(), category,
                         prediction.expectedFrom(), prediction.expectedTo(), prediction.confidence(),
                         prediction.past().size(), follow.getSource(), follow.getNotify()));
-            } else if (normalizedQuery != null || isRecommended(series, rows, device, sourcesById, interests)) {
+            } else if (normalizedQuery != null || isRecommended(series, rows, device, sourcesById)) {
                 recommended.add(new RecommendedItem(series.getId(), series.getName(), category,
                         prediction.expectedFrom(), prediction.expectedTo(), prediction.confidence(),
                         prediction.past().size()));
@@ -134,7 +131,7 @@ public class ForecastService {
             List<ForecastNoticeRow> rows = noticeRepository.findForecastNoticesBySeriesIds(List.of(seriesId));
             Map<Long, NoticeSource> sourcesById = sourceRepository.findAll().stream()
                     .collect(Collectors.toMap(NoticeSource::getId, Function.identity()));
-            source = isRecommended(series, rows, device, sourcesById, Set.of())
+            source = isRecommended(series, rows, device, sourcesById)
                     ? FollowSource.RECOMMENDED : FollowSource.MANUAL;
         }
         followRepository.upsert(device.getId(), seriesId, notify.name(), source.name(), clock.instant());
@@ -149,10 +146,11 @@ public class ForecastService {
     /**
      * 추천 규칙(CLAUDE.md 10장, 11/28·11/29 결정):
      * 학과 계열은 그 학과가 주전공·추가 전공일 때, 본교 계열은 모두에게 추천.
-     * 최근 회차에 카드가 있으면 자격 조건이 matchFilter로 불충족이면 interests가 맞아도 추천하지 않는다.
+     * 최근 회차에 카드가 있으면 자격 조건이 matchFilter로 불충족이면 추천하지 않는다.
+     * 온보딩 관심 영역을 없애 interests는 받지 않는다(11/29 결정).
      */
     static boolean isRecommended(ForecastSeries series, List<ForecastNoticeRow> rows, Device device,
-                                 Map<Long, NoticeSource> sourcesById, Set<NoticeCategory> interests) {
+                                 Map<Long, NoticeSource> sourcesById) {
         if (!matchesDepartment(series, rows, device, sourcesById)) {
             return false;
         }
@@ -160,10 +158,6 @@ public class ForecastService {
         if (latestCard != null && device != null && device.hasMatchFilter()
                 && !ServerEligibility.notExcluded(latestCard, device)) {
             return false;
-        }
-        NoticeCategory category = parseCategory(series.getCategory());
-        if (category != null && interests.contains(category)) {
-            return true;
         }
         return true;
     }
@@ -219,27 +213,6 @@ public class ForecastService {
             }
         }
         return List.of();
-    }
-
-    static Set<NoticeCategory> parseInterests(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return Set.of();
-        }
-        Set<NoticeCategory> categories = EnumSet.noneOf(NoticeCategory.class);
-        for (String token : raw.split(",")) {
-            String trimmed = token.strip();
-            if (trimmed.isEmpty()) {
-                continue;
-            }
-            try {
-                categories.add(NoticeCategory.valueOf(trimmed.toUpperCase(Locale.ROOT)));
-            } catch (IllegalArgumentException e) {
-                throw new InvalidFieldException("interests",
-                        Arrays.stream(NoticeCategory.values()).map(Enum::name).collect(Collectors.joining(", "))
-                                + " 중 하나여야 합니다.");
-            }
-        }
-        return categories;
     }
 
     private ForecastSeries findSeed(Long seriesId) {
