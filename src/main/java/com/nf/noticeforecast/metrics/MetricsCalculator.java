@@ -37,14 +37,23 @@ public final class MetricsCalculator {
 
     /** 정답셋 공지 하나의 배포 DB 상태. DB에 없으면 status가 null이다. */
     public record Sample(EvalLabel label, ExtractionStatus status, Card card, Instant deadlineAt, boolean deadlineAllDay,
-                         int revision) {
+                         int revision, Instant extractedAt) {
+
+        public Sample(EvalLabel label, ExtractionStatus status, Card card, Instant deadlineAt, boolean deadlineAllDay,
+                      int revision) {
+            this(label, status, card, deadlineAt, deadlineAllDay, revision, null);
+        }
 
         boolean scored() {
             return status == ExtractionStatus.DONE && card != null;
         }
     }
 
-    public record Review(Boolean targetCorrect, Integer documentsMatched, int revision) {
+    public record Review(Boolean targetCorrect, Integer documentsMatched, int revision, Instant updatedAt) {
+
+        public Review(Boolean targetCorrect, Integer documentsMatched, int revision) {
+            this(targetCorrect, documentsMatched, revision, null);
+        }
     }
 
     public static MetricsReport compute(String model, List<Sample> samples, Map<String, Persona> personas,
@@ -83,7 +92,9 @@ public final class MetricsCalculator {
             }
             deadline.add(deadlineMatches(label.deadline(), sample.deadlineAt(), sample.deadlineAllDay()));
             Review review = reviews.get(label.articleNo());
-            boolean reviewValid = review != null && review.revision() == sample.revision();
+            boolean reviewValid = review != null && review.revision() == sample.revision()
+                    && (review.updatedAt() == null || sample.extractedAt() == null
+                            || !review.updatedAt().isBefore(sample.extractedAt()));
             if (reviewValid && review.targetCorrect() != null) {
                 target.add(review.targetCorrect());
             }

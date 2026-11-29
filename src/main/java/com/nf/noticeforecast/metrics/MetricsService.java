@@ -62,7 +62,7 @@ public class MetricsService {
                 .toList();
         Map<Long, MetricsCalculator.Review> reviews = reviewRepository.findAll().stream()
                 .collect(Collectors.toMap(MetricsReview::getArticleNo, r -> new MetricsCalculator.Review(
-                        r.getTargetCorrect(), r.getDocumentsMatched(), r.getNoticeRevision())));
+                        r.getTargetCorrect(), r.getDocumentsMatched(), r.getNoticeRevision(), r.getUpdatedAt())));
         MetricsReport.Forecast forecast = backtestService.summary();
         MetricsReport report = MetricsCalculator.compute(llmProperties.model(), samples, personas, reviews,
                 forecast, alerts(personas, sources, now));
@@ -140,7 +140,7 @@ public class MetricsService {
         Notice notice = found.get();
         return new MetricsCalculator.Sample(label, notice.getExtractionStatus(), notice.originalCardOrCurrent(),
                 notice.originalDeadlineAtOrCurrent(), notice.originalDeadlineAllDayOrCurrent(),
-                notice.originalRevisionOrCurrent());
+                notice.originalRevisionOrCurrent(), notice.getExtractedAt());
     }
 
     private static Map<String, Long> sourceIdsByName(List<NoticeSource> sources) {

@@ -173,4 +173,26 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
             where n.id = :id and n.extractionStatus = 'NEEDS_ORIGINAL' and n.extractionReason is null
             """)
     int backfillExtractionReason(Long id, String reason);
+
+    /** 지정한 공지 중 본문이 있고 cutoff보다 전에 추출된 공지 ID를 최신 게시순으로 조회(프롬프트 보정 재추출용). */
+    @Query("""
+            select n.id from Notice n
+            where n.id in :ids
+              and n.bodyHash is not null
+              and (n.extractedAt is null or n.extractedAt < :extractedBefore)
+            order by n.postedAt desc, n.id desc
+            """)
+    List<Long> findReExtractIdsByIds(java.util.Collection<Long> ids, Instant extractedBefore);
+
+    /** 추출 범위 안의 카드 있는 공지 중 cutoff보다 전에 추출된 공지 ID를 최신 게시순으로 조회(전체 재추출용). */
+    @Query("""
+            select n.id from Notice n
+            where n.extractionStatus = 'DONE'
+              and n.card is not null
+              and n.bodyHash is not null
+              and n.postedAt >= :since
+              and (n.extractedAt is null or n.extractedAt < :extractedBefore)
+            order by n.postedAt desc, n.id desc
+            """)
+    List<Long> findAllCardIdsPostedSince(Instant since, Instant extractedBefore);
 }

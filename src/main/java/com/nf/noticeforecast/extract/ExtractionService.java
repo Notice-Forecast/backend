@@ -5,7 +5,9 @@ import com.nf.noticeforecast.attachment.AttachmentText;
 import com.nf.noticeforecast.crawl.RobotsPolicy;
 import com.nf.noticeforecast.global.error.BusinessException;
 import com.nf.noticeforecast.global.error.ErrorCode;
+import com.nf.noticeforecast.global.error.InvalidFieldException;
 import com.nf.noticeforecast.global.time.KoreanTime;
+import com.nf.noticeforecast.internal.dto.BulkReExtractRequest;
 import com.nf.noticeforecast.notice.CardDiff;
 import com.nf.noticeforecast.notice.DepartmentDirectory;
 import com.nf.noticeforecast.notice.ExtractionReason;
@@ -63,6 +65,9 @@ public class ExtractionService {
     public record BatchReport(int extracted, int needsOriginal, int retryLater) {
     }
 
+    public record ReExtractStart(boolean started, boolean running, int candidates, Instant startedAt) {
+    }
+
     private record SavedCard(Notice notice, List<CardDiff.CardChange> changes) {
     }
 
@@ -89,41 +94,81 @@ public class ExtractionService {
     }
 
     /**
-     * 11/29 전 형식(kind가 없는) 카드를 새 프롬프트로 다시 추출한다(CLAUDE.md 16장). 추출 범위(ExtractionWindow) 안의 공지만 본다.
-     * 오래 걸려서 백그라운드로 돌고, 매시간 추출 배치와 겹치지 않는다. 공지가 바뀐 것이 아니라 모델·프롬프트가 바뀐 것이라 알림을 보내지
-     * 않고 revision·변경 요약·변경 기록도 건드리지 않는다(Notice.replaceCard). 잔액 부족·429·5xx로 멈추면 남은 공지는 예전 카드
-     * 그대로라 다시 부르면 이어서 한다.
-     *
-     * @return 시작했으면 대상 공지 수(1 이상), 대상이 없으면 0, 다른 추출이 돌고 있어 시작하지 않았으면 null
+     * 예전 형식 카드(본문 없음), 지정한 공지(noticeIds), 또는 추출 범위 전체(all: true)를 새 프롬프트로 백그라운드 재추출한다(CLAUDE.md 7장).
+     * 공지가 바뀐 것이 아니라 모델·프롬프트가 바뀐 것이라 알림을 보내지 않고 revision·변경 요약·변경 기록도 건드리지 않는다(Notice.replaceCard).
+     * 잔액 부족·429·5xx로 멈추면 직전 응답의 startedAt을 extractedBefore에 넣어 다시 부르면 이미 끝낸 공지를 건너뛰고 이어서 한다.
      */
-    public Integer startReExtractOutdated() {
+    public ReExtractStart startReExtract(BulkReExtractRequest request) {
+        validateRequest(request);
         if (!llmProperties.configured()) {
             throw new BusinessException(ErrorCode.LLM_NOT_CONFIGURED);
         }
         // 확인과 시작 사이에 매시간 배치나 두 번째 요청이 끼어들지 않도록 여기서 먼저 잡는다.
         if (!batchRunning.compareAndSet(false, true)) {
-            return null;
+            return new ReExtractStart(false, true, 0, null);
         }
         try {
-            List<Long> ids = outdatedCardIds(Instant.now());
+            Instant startedAt = Instant.now();
+            Instant cutoff = request != null && request.extractedBefore() != null
+                    ? request.extractedBefore().toInstant() : startedAt;
+            List<Long> ids = selectReExtractIds(request, startedAt, cutoff);
             if (ids.isEmpty()) {
                 batchRunning.set(false);
-                return 0;
+                return new ReExtractStart(false, false, 0, null);
             }
             background.submit(() -> {
                 try {
-                    runHeld("re-extraction", ids, true, true);
+                    runHeld("re-extraction", ids, true, true, cutoff);
                 } catch (Throwable t) {
                     log.error("re-extraction background task failed", t);
                 } finally {
                     batchRunning.set(false);
                 }
             });
-            return ids.size();
+            return new ReExtractStart(true, true, ids.size(), startedAt);
         } catch (RuntimeException e) {
             batchRunning.set(false);
             throw e;
         }
+    }
+
+    /** 본문 없는 기존 호출 호환용: 시작했으면 대상 수, 대상 없으면 0, 다른 추출이 돌고 있으면 null */
+    public Integer startReExtractOutdated() {
+        ReExtractStart result = startReExtract(null);
+        if (!result.started() && result.running()) {
+            return null;
+        }
+        return result.candidates();
+    }
+
+    static void validateRequest(BulkReExtractRequest request) {
+        if (request == null) {
+            return;
+        }
+        boolean hasIds = request.noticeIds() != null;
+        boolean all = Boolean.TRUE.equals(request.all());
+        if (hasIds && all) {
+            throw new InvalidFieldException("all", "noticeIds와 all을 함께 보낼 수 없습니다.");
+        }
+        if (hasIds && request.noticeIds().isEmpty()) {
+            throw new InvalidFieldException("noticeIds", "공지 ID를 하나 이상 넣어 주세요.");
+        }
+        if (hasIds && request.noticeIds().stream().anyMatch(Objects::isNull)) {
+            throw new InvalidFieldException("noticeIds", "공지 ID가 비어 있습니다.");
+        }
+        if (!hasIds && !all) {
+            throw new InvalidFieldException("all", "noticeIds 또는 all: true 중 하나를 지정해야 합니다.");
+        }
+    }
+
+    List<Long> selectReExtractIds(BulkReExtractRequest request, Instant now, Instant cutoff) {
+        if (request == null) {
+            return outdatedCardIds(now);
+        }
+        if (request.noticeIds() != null) {
+            return noticeRepository.findReExtractIdsByIds(request.noticeIds(), cutoff);
+        }
+        return noticeRepository.findAllCardIdsPostedSince(extractionWindow.since(now), cutoff);
     }
 
     List<Long> outdatedCardIds(Instant now) {
@@ -145,19 +190,25 @@ public class ExtractionService {
      * @param upgrade 일괄 재추출: 알림 없이, 변경 기록 없이 카드만 바꾼다
      */
     BatchReport runBatch(String label, Supplier<List<Long>> candidates, boolean force, boolean upgrade) {
+        return runBatch(label, candidates, force, upgrade, null);
+    }
+
+    BatchReport runBatch(String label, Supplier<List<Long>> candidates, boolean force, boolean upgrade,
+                         Instant skipExtractedAtOrAfter) {
         if (!batchRunning.compareAndSet(false, true)) {
             log.info("{} skipped: another extraction batch is running", label);
             return new BatchReport(0, 0, 0);
         }
         try {
-            return runHeld(label, candidates.get(), force, upgrade);
+            return runHeld(label, candidates.get(), force, upgrade, skipExtractedAtOrAfter);
         } finally {
             batchRunning.set(false);
         }
     }
 
     /** batchRunning을 이미 잡은 상태에서 돈다. 해제는 부른 쪽이 한다. */
-    BatchReport runHeld(String label, List<Long> ids, boolean force, boolean upgrade) {
+    BatchReport runHeld(String label, List<Long> ids, boolean force, boolean upgrade,
+                        Instant skipExtractedAtOrAfter) {
         int extracted = 0;
         int needsOriginal = 0;
         int retryLater = 0;
@@ -168,7 +219,7 @@ public class ExtractionService {
         for (Long noticeId : ids) {
             CardExtractor.Outcome outcome;
             try {
-                outcome = extractOne(noticeId, force, upgrade, robots, departments);
+                outcome = extractOne(noticeId, force, upgrade, skipExtractedAtOrAfter, robots, departments);
             } catch (RuntimeException e) {
                 log.warn("{} failed for notice {}: {}", label, noticeId, e.toString());
                 continue;
@@ -210,12 +261,13 @@ public class ExtractionService {
         if (!llmProperties.configured()) {
             throw new BusinessException(ErrorCode.LLM_NOT_CONFIGURED);
         }
-        return extractOne(noticeId, true, false, attachmentCollector.newRobotsPolicy(),
+        return extractOne(noticeId, true, false, null, attachmentCollector.newRobotsPolicy(),
                 departmentDirectory.officialNames());
     }
 
     /** @param departments 공식 학과 이름. 배치에서는 시작할 때 한 번만 읽어 넘긴다 */
-    private CardExtractor.Outcome extractOne(Long noticeId, boolean force, boolean upgrade, RobotsPolicy robots,
+    private CardExtractor.Outcome extractOne(Long noticeId, boolean force, boolean upgrade,
+                                             Instant skipExtractedAtOrAfter, RobotsPolicy robots,
                                              List<String> departments) {
         ReentrantLock lock = lockFor(noticeId);
         lock.lock();
@@ -230,8 +282,12 @@ public class ExtractionService {
             if (!force && notice.getExtractionStatus() != ExtractionStatus.PENDING) {
                 return null;
             }
+            if (upgrade && skipExtractedAtOrAfter != null && notice.getExtractedAt() != null
+                    && !notice.getExtractedAt().isBefore(skipExtractedAtOrAfter)) {
+                return null;
+            }
             if (notice.getBodyHash() == null || (!hasBody(notice) && !notice.hasAttachments())) {
-                if (force) {
+                if (force && !upgrade) {
                     throw new BusinessException(ErrorCode.NOTICE_BODY_MISSING);
                 }
                 return null;
