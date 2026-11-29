@@ -128,4 +128,13 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
     @Transactional
     @Query("update Notice n set n.kind = :kind, n.topic = :topic, n.closesAt = :closesAt where n.id = :id")
     int updateClassification(Long id, String kind, String topic, Instant closesAt);
+
+    /** 최근 N일 새 공지 수(알림 내역 newNoticesLastWeek). 목록 노출 규칙과 같게 본문 없는 과거 이력은 뺀다. */
+    @Query("""
+            select count(n) from Notice n
+            where n.sourceId in :sourceIds
+              and n.postedAt >= :since
+              and (n.bodyHash is not null or n.extractionStatus <> 'PENDING')
+            """)
+    long countVisiblePostedSince(java.util.Collection<Long> sourceIds, Instant since);
 }

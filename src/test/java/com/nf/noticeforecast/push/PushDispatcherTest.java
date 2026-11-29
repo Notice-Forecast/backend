@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -41,13 +42,28 @@ class PushDispatcherTest {
     }
 
     @Test
-    void 보내면_기록을_남기고_페이로드에_빠른_동작이_들어간다() {
+    void 보내면_제목과_본문을_포함해_기록을_남기고_페이로드에_빠른_동작이_들어간다() {
         when(sender.send(any(), anyString())).thenReturn(new PushSender.Result(PushSender.Outcome.SENT, 201));
 
         assertThat(dispatcher.dispatch(device, payload, null, 2)).isEqualTo(PushDispatcher.Delivery.SENT);
 
-        verify(logs).save(any(PushLog.class));
+        ArgumentCaptor<PushLog> captor = ArgumentCaptor.forClass(PushLog.class);
+        verify(logs).save(captor.capture());
+        assertThat(captor.getValue().getTitle()).isEqualTo("마감 임박");
+        assertThat(captor.getValue().getBody()).isEqualTo("본문");
+        assertThat(captor.getValue().isSimulated()).isFalse();
         verify(sender).send(any(), org.mockito.ArgumentMatchers.contains("\"actions\":[\"PLANNED\",\"DISMISSED\"]"));
+    }
+
+    @Test
+    void 가상_변경_알림은_simulated_true로_기록한다() {
+        when(sender.send(any(), anyString())).thenReturn(new PushSender.Result(PushSender.Outcome.SENT, 201));
+
+        assertThat(dispatcher.dispatch(device, payload, null, 2, true)).isEqualTo(PushDispatcher.Delivery.SENT);
+
+        ArgumentCaptor<PushLog> captor = ArgumentCaptor.forClass(PushLog.class);
+        verify(logs).save(captor.capture());
+        assertThat(captor.getValue().isSimulated()).isTrue();
     }
 
     @Test
