@@ -203,7 +203,7 @@ class NoticeQueryServiceTest {
     }
 
     @Test
-    void 직전_회차에_카드가_있으면_지난_마감과_조건_서류_차이를_안내한다() {
+    void 직전_회차에_카드가_있고_조건이나_서류가_다르면_차이_문구만_내보내고_같으면_생략한다() {
         NoticeRepository noticeRepository = mock(NoticeRepository.class);
         NoticeSourceRepository sourceRepository = mock(NoticeSourceRepository.class);
         NoticeStatusRepository statusRepository = mock(NoticeStatusRepository.class);
@@ -226,7 +226,7 @@ class NoticeQueryServiceTest {
                         "2026-11-21T17:00:00+09:00", false, "NOTICE")),
                 List.of(), null), null, false, "claude-haiku-5-5", Instant.parse("2026-11-16T16:00:00Z"));
 
-        com.nf.noticeforecast.extract.card.Card prevCard = new com.nf.noticeforecast.extract.card.Card("이전", true,
+        com.nf.noticeforecast.extract.card.Card prevCardDifferent = new com.nf.noticeforecast.extract.card.Card("이전", true,
                 List.of(new com.nf.noticeforecast.extract.card.CardCondition("GPA", "GTE", List.of("3.0"), "3.0", "본문")),
                 List.of(new com.nf.noticeforecast.extract.card.ScheduleItem("APPLY_END", "신청 마감",
                         "2026-05-30T17:00:00+09:00", false, "NOTICE")),
@@ -243,7 +243,7 @@ class NoticeQueryServiceTest {
                         Instant.parse("2026-05-25T15:00:00Z")),
                 new NoticeTitleRow(10L, 7L, "2026-2 계절학기", "학사지원팀", "ACADEMIC",
                         Instant.parse("2026-11-16T15:00:00Z"))));
-        when(noticeRepository.findCardRowById(5L)).thenReturn(Optional.of(new NoticeCardRow(5L, 1L, prevCard)));
+        when(noticeRepository.findCardRowById(5L)).thenReturn(Optional.of(new NoticeCardRow(5L, 1L, prevCardDifferent)));
 
         NoticeDetailResponse detail = service.detail(null, 10L);
 
@@ -251,7 +251,17 @@ class NoticeQueryServiceTest {
         assertThat(detail.previousRound().noticeId()).isEqualTo(5L);
         assertThat(detail.previousRound().differences()).extracting(NoticeDetailResponse.Difference::field)
                 .containsExactly(CardDiff.CONDITIONS);
-        assertThat(detail.previousRound().summary()).isEqualTo("지난 회차는 5/30 마감이었어요. 자격 조건이 바뀌었어요.");
+        assertThat(detail.previousRound().summary()).isEqualTo("자격 조건이 바뀌었어요.");
+
+        // 조건·서류가 같으면 previousRound를 생략(null)한다.
+        com.nf.noticeforecast.extract.card.Card prevCardSame = new com.nf.noticeforecast.extract.card.Card("이전", true,
+                List.of(new com.nf.noticeforecast.extract.card.CardCondition("GPA", "GTE", List.of("3.5"), "3.5", "본문")),
+                List.of(new com.nf.noticeforecast.extract.card.ScheduleItem("APPLY_END", "신청 마감",
+                        "2026-05-30T17:00:00+09:00", false, "NOTICE")),
+                List.of(), null);
+        when(noticeRepository.findCardRowById(5L)).thenReturn(Optional.of(new NoticeCardRow(5L, 1L, prevCardSame)));
+
+        assertThat(service.detail(null, 10L).previousRound()).isNull();
     }
 
     @Test

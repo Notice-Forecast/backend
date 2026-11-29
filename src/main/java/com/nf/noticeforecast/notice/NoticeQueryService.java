@@ -168,18 +168,14 @@ public class NoticeQueryService {
                     List.of(), "지난 회차는 " + postedLabel + " 게시");
         }
         List<CardDiff.CardChange> diffs = CardDiff.diffForPreviousRound(prevCard, currentCard);
+        if (diffs.isEmpty()) {
+            return null;
+        }
         List<NoticeDetailResponse.Difference> differences = diffs.stream()
                 .map(d -> new NoticeDetailResponse.Difference(d.field(), d.before(), d.after()))
                 .toList();
-        String prevDeadline = CardDiff.scheduleDateValue(prevCard, "APPLY_END");
-        String prefix = prevDeadline != null
-                ? "지난 회차는 " + ChangeSummaries.dates(prevDeadline) + " 마감이었어요."
-                : "지난 회차는 " + postedLabel + " 게시됐어요.";
-        String summary = diffs.isEmpty()
-                ? prefix + " 자격 조건과 서류는 같아요."
-                : prefix + " " + ChangeSummaries.of(diffs);
         return new NoticeDetailResponse.PreviousRound(prevRow.id(), KoreanTime.from(prevRow.postedAt()),
-                differences, summary);
+                differences, ChangeSummaries.of(diffs));
     }
 
     static List<String> readAttachmentsOf(Notice notice) {
