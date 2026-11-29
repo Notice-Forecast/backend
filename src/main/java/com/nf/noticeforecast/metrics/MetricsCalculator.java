@@ -49,6 +49,12 @@ public final class MetricsCalculator {
 
     public static MetricsReport compute(String model, List<Sample> samples, Map<String, Persona> personas,
                                         Map<Long, Review> reviews, List<MetricsReport.AlertVolume> alerts) {
+        return compute(model, samples, personas, reviews, null, alerts);
+    }
+
+    public static MetricsReport compute(String model, List<Sample> samples, Map<String, Persona> personas,
+                                        Map<Long, Review> reviews, MetricsReport.Forecast forecast,
+                                        List<MetricsReport.AlertVolume> alerts) {
         int full = 0;
         int basic = 0;
         int needsOriginal = 0;
@@ -115,7 +121,7 @@ public final class MetricsCalculator {
                 new MetricsReport.Extraction(deadline.score(), target.score(), conditions.score(), documents.score()),
                 verdict.score(),
                 MetricsReport.HiddenRate.of(hidden.correct, hidden.total),
-                null,
+                forecast,
                 alerts);
     }
 

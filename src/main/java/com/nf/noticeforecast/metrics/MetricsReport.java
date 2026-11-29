@@ -53,6 +53,10 @@ public record MetricsReport(
             @Schema(example = "11") int total,
             @Schema(example = "0.727") double rate,
             @Schema(description = "실제 게시일과 예측 중심의 차이 절댓값 평균(일)", example = "3.4", nullable = true) Double meanErrorDays) {
+
+        public static Forecast of(int hit, int total, Double meanErrorDays) {
+            return total == 0 ? null : new Forecast(hit, total, round(hit, total), meanErrorDays);
+        }
     }
 
     public record AlertVolume(
