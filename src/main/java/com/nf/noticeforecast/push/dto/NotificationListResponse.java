@@ -14,6 +14,7 @@ public record NotificationListResponse(
                 requiredMode = Schema.RequiredMode.REQUIRED) List<Item> items
 ) {
 
+    @Schema(name = "NotificationItem")
     public record Item(
             @Schema(example = "101", requiredMode = Schema.RequiredMode.REQUIRED) Long id,
             @Schema(example = "DEADLINE", requiredMode = Schema.RequiredMode.REQUIRED) PushType type,

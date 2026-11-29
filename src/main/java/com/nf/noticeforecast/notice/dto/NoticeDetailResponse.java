@@ -59,6 +59,7 @@ public record NoticeDetailResponse(
     ) {
     }
 
+    @Schema(name = "NoticeExtraction")
     public record Extraction(
             @Schema(example = "DONE", requiredMode = Schema.RequiredMode.REQUIRED) ExtractionStatus status,
             @Schema(nullable = true, example = "IMAGE_ONLY", requiredMode = Schema.RequiredMode.REQUIRED) ExtractionReason reason,
