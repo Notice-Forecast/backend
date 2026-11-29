@@ -50,6 +50,7 @@ class ForecastCalculatorTest {
         // 2027-1 end(2027-06-21) - 28일 = 2027-05-24, stdDev=0 -> halfWidth=2
         assertThat(prediction.expectedFrom()).isEqualTo(LocalDate.of(2027, 5, 22));
         assertThat(prediction.expectedTo()).isEqualTo(LocalDate.of(2027, 5, 26));
+        assertThat(prediction.semesterEnd()).isEqualTo(LocalDate.of(2027, 6, 21));
         assertThat(prediction.confidence()).isEqualTo(ForecastConfidence.HIGH);
         assertThat(prediction.past()).hasSize(4);
         assertThat(prediction.past().getFirst().term()).isEqualTo("2026-2");

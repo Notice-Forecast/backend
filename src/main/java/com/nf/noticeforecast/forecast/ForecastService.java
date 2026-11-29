@@ -111,11 +111,12 @@ public class ForecastService {
         List<String> prepare = extractPrepare(rows);
         FollowInfo follow = device == null ? null
                 : followRepository.findByDeviceIdAndSeriesId(device.getId(), seriesId)
-                        .map(f -> new FollowInfo(f.getNotify()))
+                        .map(f -> new FollowInfo(f.getNotify(), f.getSource()))
                         .orElse(null);
-        return new ForecastDetailResponse(series.getId(), series.getName(), parseCategory(series.getCategory()),
-                prediction.expectedFrom(), prediction.expectedTo(), prediction.confidence(), prediction.reason(),
-                past, prepare, follow);
+        return new ForecastDetailResponse(series.getId(), series.getName(), series.getDepartment(),
+                parseCategory(series.getCategory()),
+                prediction.expectedFrom(), prediction.expectedTo(), prediction.semesterEnd(),
+                prediction.confidence(), prediction.reason(), past, prepare, follow);
     }
 
     @Transactional

@@ -150,8 +150,12 @@ class ForecastServiceTest {
 
         ForecastDetailResponse detail = service.detail(device("컴퓨터정보공학부"), 1L);
 
+        assertThat(detail.department()).isEqualTo("학생지원팀");
+        // 2026-2 예측 기간(11/20~11/24)은 11/29 기준 이미 지나 다음 학기(2027-1, 종강 6/21)로 예측된다.
+        assertThat(detail.semesterEnd()).isEqualTo(LocalDate.of(2027, 6, 21));
         assertThat(detail.prepare()).containsExactly("성적증명서", "추천서");
-        assertThat(detail.follow()).isEqualTo(new ForecastDetailResponse.FollowInfo(FollowNotify.DAILY));
+        assertThat(detail.follow()).isEqualTo(
+                new ForecastDetailResponse.FollowInfo(FollowNotify.DAILY, FollowSource.RECOMMENDED));
 
         ForecastSeries nonSeed = ForecastSeries.startFrom("일반", "일반", "팀", null, NOW);
         when(seriesRepository.findById(99L)).thenReturn(Optional.of(nonSeed));
@@ -213,10 +217,12 @@ class ForecastServiceTest {
         tools.jackson.databind.json.JsonMapper mapper = tools.jackson.databind.json.JsonMapper.builder().build();
         String followJson = mapper.writeValueAsString(
                 new ForecastFollowResponse(1L, FollowNotify.IMMEDIATE, FollowSource.RECOMMENDED));
-        String detailFollowJson = mapper.writeValueAsString(new ForecastDetailResponse.FollowInfo(FollowNotify.DAILY));
+        String detailFollowJson = mapper.writeValueAsString(
+                new ForecastDetailResponse.FollowInfo(FollowNotify.DAILY, FollowSource.RECOMMENDED));
 
         assertThat(followJson).contains("\"notify\":\"IMMEDIATE\"").doesNotContain("notifyMode");
-        assertThat(detailFollowJson).contains("\"notify\":\"DAILY\"").doesNotContain("notifyMode");
+        assertThat(detailFollowJson).contains("\"notify\":\"DAILY\"").contains("\"source\":\"RECOMMENDED\"")
+                .doesNotContain("notifyMode");
 
         com.nf.noticeforecast.forecast.dto.ForecastFollowRequest parsed = mapper.readValue(
                 "{\"notify\":\"DAILY\"}", com.nf.noticeforecast.forecast.dto.ForecastFollowRequest.class);
