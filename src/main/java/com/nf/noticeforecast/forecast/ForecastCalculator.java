@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 public final class ForecastCalculator {
 
     static final int NEXT_TERM_LEAD_DAYS = 45;
+    static final int MIN_ROUNDS_FOR_ANNUAL = 3;
     static final double RECENCY_DECAY = 0.8;
     static final double COVID_YEAR_WEIGHT = 0.5;
     static final long MIN_HALF_WIDTH = 2;
@@ -68,12 +69,16 @@ public final class ForecastCalculator {
         }
 
         Stats stats = stats(rounds);
+        String annualSemester = fixedSemester(rounds);
         Set<String> postedTerms = rounds.stream().map(Round::term).collect(Collectors.toSet());
         List<TermCalendar> candidates = withEstimatedNextTerms(sortedTerms);
         LocalDate expectedFrom = null;
         LocalDate expectedTo = null;
         for (TermCalendar term : candidates) {
             if (postedTerms.contains(term.getTerm())) {
+                continue;
+            }
+            if (annualSemester != null && !term.getTerm().endsWith(annualSemester)) {
                 continue;
             }
             LocalDate anchorDate = anchorDate(term, anchor);
@@ -119,6 +124,7 @@ public final class ForecastCalculator {
         Round lastRound = rounds.getLast();
         List<Round> priorRounds = rounds.subList(0, rounds.size() - 1);
         Stats stats = stats(priorRounds);
+        String annualSemester = fixedSemester(priorRounds);
 
         String lastPriorTermCode = priorRounds.getLast().term();
         LocalDate lastPriorStart = sortedTerms.stream()
@@ -131,7 +137,9 @@ public final class ForecastCalculator {
         }
         List<TermCalendar> candidates = withEstimatedNextTerms(sortedTerms);
         TermCalendar predictedTerm = candidates.stream()
-                .filter(t -> t.getStartDate().isAfter(lastPriorStart) && anchorDate(t, anchor) != null)
+                .filter(t -> t.getStartDate().isAfter(lastPriorStart)
+                        && anchorDate(t, anchor) != null
+                        && (annualSemester == null || t.getTerm().endsWith(annualSemester)))
                 .findFirst()
                 .orElse(null);
         if (predictedTerm == null) {
@@ -176,6 +184,31 @@ public final class ForecastCalculator {
         double stdDev = Math.sqrt(variance / sumW);
         long halfWidth = Math.min(MAX_HALF_WIDTH, Math.max(MIN_HALF_WIDTH, Math.round(stdDev)));
         return new Stats(mean, stdDev, Math.round(mean), halfWidth);
+    }
+
+    /** 과거 회차가 3회 이상이고 모두 같은 학기(-1 또는 -2)에만 올라왔으면 그 접미사("-1"·"-2"), 아니면 null(11/29 결정). */
+    static String fixedSemester(List<Round> rounds) {
+        if (rounds.size() < MIN_ROUNDS_FOR_ANNUAL) {
+            return null;
+        }
+        String semester = semesterSuffix(rounds.getFirst().term());
+        if (semester == null) {
+            return null;
+        }
+        for (Round round : rounds) {
+            if (!semester.equals(semesterSuffix(round.term()))) {
+                return null;
+            }
+        }
+        return semester;
+    }
+
+    private static String semesterSuffix(String term) {
+        if (term == null) {
+            return null;
+        }
+        int dash = term.indexOf('-');
+        return dash >= 0 && dash + 1 < term.length() ? term.substring(dash) : null;
     }
 
     static List<Round> firstRoundPerTerm(SeriesAnchor anchor, List<ForecastNoticeRow> notices,

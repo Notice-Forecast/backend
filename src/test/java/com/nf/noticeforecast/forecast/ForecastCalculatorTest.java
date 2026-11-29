@@ -121,4 +121,38 @@ class ForecastCalculatorTest {
         assertThat(pred.expectedTo()).isEqualTo(LocalDate.of(2027, 6, 14));
         assertThat(withoutEnd.getLast().getEndDate()).isNull();
     }
+
+    @Test
+    void 회차가_3회_이상이고_모두_같은_학기면_그_학기만_예측하고_백테스트도_같은_학기로_판정한다() {
+        List<ForecastNoticeRow> springOnly = List.of(
+                notice(1, LocalDate.of(2021, 6, 10)), // 2021-1 end(6/20) -10
+                notice(2, LocalDate.of(2024, 6, 13)), // 2024-1 end(6/23) -10
+                notice(3, LocalDate.of(2025, 6, 12)), // 2025-1 end(6/22) -10
+                notice(4, LocalDate.of(2026, 6, 12))); // 2026-1 end(6/22) -10
+
+        ForecastCalculator.Prediction pred = ForecastCalculator.predict(
+                SeriesAnchor.TERM_END, springOnly, TERMS, LocalDate.of(2026, 11, 29));
+        // 2026-2(12월)를 건너뛰고 2027-1(6/21 - 10 = 6/11, ±2)로 예측한다.
+        assertThat(pred.expectedFrom()).isEqualTo(LocalDate.of(2027, 6, 9));
+        assertThat(pred.expectedTo()).isEqualTo(LocalDate.of(2027, 6, 13));
+
+        // 백테스트: 이전 3회(2021-1, 2024-1, 2025-1)가 모두 1학기이므로 2026-1을 예측해 HIT.
+        var bt = ForecastCalculator.backtest(SeriesAnchor.TERM_END, springOnly, TERMS);
+        assertThat(bt).isPresent();
+        assertThat(bt.get().result()).isEqualTo(BacktestOutcome.HIT);
+        assertThat(bt.get().actual()).isEqualTo(LocalDate.of(2026, 6, 12));
+    }
+
+    @Test
+    void 회차가_2회뿐이면_같은_학기여도_연_1회로_단정하지_않는다() {
+        List<ForecastNoticeRow> twoSpring = List.of(
+                notice(1, LocalDate.of(2025, 6, 12)), // 2025-1 end -10
+                notice(2, LocalDate.of(2026, 6, 12))); // 2026-1 end -10
+
+        ForecastCalculator.Prediction pred = ForecastCalculator.predict(
+                SeriesAnchor.TERM_END, twoSpring, TERMS, LocalDate.of(2026, 11, 29));
+        // 2회뿐이라 2026-2(12/20 - 10 = 12/10, ±2)를 그대로 예측한다.
+        assertThat(pred.expectedFrom()).isEqualTo(LocalDate.of(2026, 12, 8));
+        assertThat(pred.expectedTo()).isEqualTo(LocalDate.of(2026, 12, 12));
+    }
 }
