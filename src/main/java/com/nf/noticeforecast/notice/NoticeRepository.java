@@ -154,4 +154,23 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
             where n.extractionStatus = 'DONE' and n.card is not null and n.extractionModel is null
             """)
     int backfillExtractionModel(String model);
+
+    /** extraction_reason 열 도입 전 초기 NEEDS_ORIGINAL 공지 조회(11/29 결정). */
+    @Query("""
+            select new com.nf.noticeforecast.notice.NoticeTitleRow(n.id, n.seriesId, n.title, n.department, n.category,
+                n.postedAt)
+            from Notice n
+            where n.extractionStatus = 'NEEDS_ORIGINAL'
+              and n.extractionReason is null
+            """)
+    List<NoticeTitleRow> findNeedsOriginalWithoutReason();
+
+    /** extraction_reason이 비어 있는 NEEDS_ORIGINAL 행의 사유만 한 번 채운다(11/29 결정). */
+    @Modifying
+    @Transactional
+    @Query("""
+            update Notice n set n.extractionReason = :reason
+            where n.id = :id and n.extractionStatus = 'NEEDS_ORIGINAL' and n.extractionReason is null
+            """)
+    int backfillExtractionReason(Long id, String reason);
 }
