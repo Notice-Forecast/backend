@@ -33,6 +33,10 @@ public class PushDispatcher {
     private final Clock clock;
 
     public Delivery dispatch(Device device, PushPayload payload, Long seriesId, int revision) {
+        return dispatch(device, payload, seriesId, revision, false);
+    }
+
+    public Delivery dispatch(Device device, PushPayload payload, Long seriesId, int revision, boolean simulated) {
         if (!enabled(device, payload.type())) {
             return Delivery.SKIPPED_SETTING;
         }
@@ -50,7 +54,7 @@ public class PushDispatcher {
         if (delivery == Delivery.SENT || delivery == Delivery.GONE) {
             try {
                 pushLogRepository.save(PushLog.of(device.getId(), payload.type(), payload.noticeId(), seriesId,
-                        revision, clock.instant()));
+                        revision, payload.title(), payload.body(), simulated, clock.instant()));
             } catch (DataIntegrityViolationException e) {
                 log.info("push already logged for device {} {}", device.getId(), payload.type());
             }
