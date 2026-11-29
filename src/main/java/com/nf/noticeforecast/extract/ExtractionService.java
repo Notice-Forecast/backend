@@ -10,19 +10,23 @@ import com.nf.noticeforecast.notice.CardDiff;
 import com.nf.noticeforecast.notice.ExtractionReason;
 import com.nf.noticeforecast.notice.ExtractionStatus;
 import com.nf.noticeforecast.notice.Notice;
+import com.nf.noticeforecast.notice.NoticeCardRow;
 import com.nf.noticeforecast.notice.NoticeChange;
 import com.nf.noticeforecast.notice.NoticeChangeRepository;
 import com.nf.noticeforecast.notice.NoticeRepository;
 import com.nf.noticeforecast.push.NoticeAlerts;
-import java.time.Duration;
+import jakarta.annotation.PreDestroy;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -47,6 +51,11 @@ public class ExtractionService {
     private final ExtractionWindow extractionWindow;
 
     private final AtomicBoolean batchRunning = new AtomicBoolean(false);
+    private final ExecutorService background = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "re-extraction");
+        thread.setDaemon(true);
+        return thread;
+    });
     private final ReentrantLock[] noticeLocks = createLocks();
 
     public record BatchReport(int extracted, int needsOriginal, int retryLater) {
@@ -73,56 +82,123 @@ public class ExtractionService {
             log.warn("LLM api key is not set; skip extraction");
             return new BatchReport(0, 0, 0);
         }
+        return runBatch("extraction", () -> noticeRepository.findExtractionCandidateIds(
+                extractionWindow.since(Instant.now())), false, false);
+    }
+
+    /**
+     * 11/29 전 형식(kind가 없는) 카드를 새 프롬프트로 다시 추출한다(CLAUDE.md 16장). 추출 범위(ExtractionWindow) 안의 공지만 본다.
+     * 오래 걸려서 백그라운드로 돌고, 매시간 추출 배치와 겹치지 않는다. 공지가 바뀐 것이 아니라 모델·프롬프트가 바뀐 것이라 알림을 보내지
+     * 않고 revision·변경 요약·변경 기록도 건드리지 않는다(Notice.replaceCard). 잔액 부족·429·5xx로 멈추면 남은 공지는 예전 카드
+     * 그대로라 다시 부르면 이어서 한다.
+     *
+     * @return 시작했으면 대상 공지 수(1 이상), 대상이 없으면 0, 다른 추출이 돌고 있어 시작하지 않았으면 null
+     */
+    public Integer startReExtractOutdated() {
+        if (!llmProperties.configured()) {
+            throw new BusinessException(ErrorCode.LLM_NOT_CONFIGURED);
+        }
+        // 확인과 시작 사이에 매시간 배치나 두 번째 요청이 끼어들지 않도록 여기서 먼저 잡는다.
         if (!batchRunning.compareAndSet(false, true)) {
-            log.info("extraction batch already running; skip");
+            return null;
+        }
+        try {
+            List<Long> ids = outdatedCardIds(Instant.now());
+            if (ids.isEmpty()) {
+                batchRunning.set(false);
+                return 0;
+            }
+            background.submit(() -> {
+                try {
+                    runHeld("re-extraction", ids, true, true);
+                } catch (Throwable t) {
+                    log.error("re-extraction background task failed", t);
+                } finally {
+                    batchRunning.set(false);
+                }
+            });
+            return ids.size();
+        } catch (RuntimeException e) {
+            batchRunning.set(false);
+            throw e;
+        }
+    }
+
+    List<Long> outdatedCardIds(Instant now) {
+        return noticeRepository.findCardRowsPostedSince(extractionWindow.since(now)).stream()
+                .filter(row -> row.card() != null && row.card().kind() == null)
+                .map(NoticeCardRow::id)
+                .toList();
+    }
+
+    @PreDestroy
+    void shutdown() {
+        background.shutdownNow();
+    }
+
+    /**
+     * 공지 ID 목록을 차례로 추출한다. 네트워크·429·5xx·키 문제면 바로 멈추고, 공지 하나의 400은 건너뛰되 연속 3건이면 멈춘다(CLAUDE.md 8.3).
+     *
+     * @param force   상태와 관계없이 다시 추출한다(재추출)
+     * @param upgrade 일괄 재추출: 알림 없이, 변경 기록 없이 카드만 바꾼다
+     */
+    BatchReport runBatch(String label, Supplier<List<Long>> candidates, boolean force, boolean upgrade) {
+        if (!batchRunning.compareAndSet(false, true)) {
+            log.info("{} skipped: another extraction batch is running", label);
             return new BatchReport(0, 0, 0);
         }
+        try {
+            return runHeld(label, candidates.get(), force, upgrade);
+        } finally {
+            batchRunning.set(false);
+        }
+    }
+
+    /** batchRunning을 이미 잡은 상태에서 돈다. 해제는 부른 쪽이 한다. */
+    BatchReport runHeld(String label, List<Long> ids, boolean force, boolean upgrade) {
         int extracted = 0;
         int needsOriginal = 0;
         int retryLater = 0;
         int consecutiveRejected = 0;
-        try {
-            RobotsPolicy robots = attachmentCollector.newRobotsPolicy();
-            for (Long noticeId : noticeRepository.findExtractionCandidateIds(extractionWindow.since(Instant.now()))) {
-                CardExtractor.Outcome outcome;
-                try {
-                    outcome = extractOne(noticeId, false, robots);
-                } catch (RuntimeException e) {
-                    log.warn("extraction failed for notice {}: {}", noticeId, e.toString());
+        RobotsPolicy robots = attachmentCollector.newRobotsPolicy();
+        log.info("{} started: {} notices", label, ids.size());
+        for (Long noticeId : ids) {
+            CardExtractor.Outcome outcome;
+            try {
+                outcome = extractOne(noticeId, force, upgrade, robots);
+            } catch (RuntimeException e) {
+                log.warn("{} failed for notice {}: {}", label, noticeId, e.toString());
+                continue;
+            }
+            if (outcome == null) {
+                continue;
+            }
+            if (outcome instanceof CardExtractor.RetryLater r && r.noticeRejected()) {
+                retryLater++;
+                if (++consecutiveRejected < MAX_CONSECUTIVE_REJECTED) {
+                    log.warn("notice {} rejected by llm; skipping: {}", noticeId, r.message());
                     continue;
                 }
-                if (outcome == null) {
-                    continue;
-                }
-                if (outcome instanceof CardExtractor.RetryLater r && r.noticeRejected()) {
+                log.warn("{} stopped after {} rejected requests", label, consecutiveRejected);
+                BatchReport stopped = new BatchReport(extracted, needsOriginal, retryLater);
+                log.info("{} finished: {}", label, stopped);
+                return stopped;
+            }
+            consecutiveRejected = 0;
+            switch (outcome) {
+                case CardExtractor.Extracted e -> extracted++;
+                case CardExtractor.Rejected r -> needsOriginal++;
+                case CardExtractor.RetryLater r -> {
                     retryLater++;
-                    if (++consecutiveRejected < MAX_CONSECUTIVE_REJECTED) {
-                        log.warn("notice {} rejected by llm; skipping: {}", noticeId, r.message());
-                        continue;
-                    }
-                    log.warn("extraction batch stopped after {} rejected requests", consecutiveRejected);
+                    log.warn("{} stopped at notice {}: {}", label, noticeId, r.message());
                     BatchReport stopped = new BatchReport(extracted, needsOriginal, retryLater);
-                    log.info("extraction finished: {}", stopped);
+                    log.info("{} finished: {}", label, stopped);
                     return stopped;
                 }
-                consecutiveRejected = 0;
-                switch (outcome) {
-                    case CardExtractor.Extracted e -> extracted++;
-                    case CardExtractor.Rejected r -> needsOriginal++;
-                    case CardExtractor.RetryLater r -> {
-                        retryLater++;
-                        log.warn("extraction batch stopped at notice {}: {}", noticeId, r.message());
-                        BatchReport stopped = new BatchReport(extracted, needsOriginal, retryLater);
-                        log.info("extraction finished: {}", stopped);
-                        return stopped;
-                    }
-                }
             }
-        } finally {
-            batchRunning.set(false);
         }
         BatchReport report = new BatchReport(extracted, needsOriginal, retryLater);
-        log.info("extraction finished: {}", report);
+        log.info("{} finished: {}", label, report);
         return report;
     }
 
@@ -131,10 +207,10 @@ public class ExtractionService {
         if (!llmProperties.configured()) {
             throw new BusinessException(ErrorCode.LLM_NOT_CONFIGURED);
         }
-        return extractOne(noticeId, true, attachmentCollector.newRobotsPolicy());
+        return extractOne(noticeId, true, false, attachmentCollector.newRobotsPolicy());
     }
 
-    private CardExtractor.Outcome extractOne(Long noticeId, boolean force, RobotsPolicy robots) {
+    private CardExtractor.Outcome extractOne(Long noticeId, boolean force, boolean upgrade, RobotsPolicy robots) {
         ReentrantLock lock = lockFor(noticeId);
         lock.lock();
         try {
@@ -207,6 +283,12 @@ public class ExtractionService {
                             return null;
                         }
                         CardExtractor.Deadline deadline = e.deadline();
+                        if (upgrade) {
+                            fresh.replaceCard(e.card(), deadline == null ? null : deadline.at(),
+                                    deadline != null && deadline.allDay(), now);
+                            noticeRepository.save(fresh);
+                            return null;
+                        }
                         List<CardDiff.CardChange> changes = fresh.applyCard(
                                 e.card(),
                                 deadline == null ? null : deadline.at(),
