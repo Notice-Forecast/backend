@@ -6,6 +6,7 @@ import com.nf.noticeforecast.global.error.BusinessException;
 import com.nf.noticeforecast.global.error.ErrorCode;
 import com.nf.noticeforecast.notice.Notice;
 import com.nf.noticeforecast.notice.NoticeRepository;
+import com.nf.noticeforecast.push.NoticeAlerts;
 import com.nf.noticeforecast.push.PushDispatcher;
 import com.nf.noticeforecast.push.PushPayload;
 import com.nf.noticeforecast.push.PushType;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class InternalPushController {
 
     private final PushDispatcher pushDispatcher;
+    private final NoticeAlerts noticeAlerts;
     private final DeviceRepository deviceRepository;
     private final NoticeRepository noticeRepository;
 
@@ -54,8 +56,7 @@ public class InternalPushController {
         }
         Notice notice = noticeRepository.findById(request.noticeId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOTICE_NOT_FOUND));
-        PushPayload payload = PushPayload.forNotice(request.type(), notice.getTitle(),
-                "테스트 알림입니다 (" + request.type() + ")", notice.getId());
+        PushPayload payload = noticeAlerts.previewPayload(request.type(), notice);
         return new TestPushResponse(pushDispatcher.sendDirect(request.deviceId(), payload));
     }
 }

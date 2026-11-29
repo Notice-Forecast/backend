@@ -151,8 +151,8 @@ public class NoticeAlerts {
     }
 
     public void sendChanged(Notice notice) {
-        String body = notice.getChangeSummary() == null ? "변경 내역을 확인해 주세요." : notice.getChangeSummary();
-        PushPayload payload = PushPayload.forNotice(PushType.NOTICE_CHANGED, "공지가 바뀌었어요", body, notice.getId());
+        String title = DisplayTitles.clean(notice.getTitle(), notice.getDepartment());
+        PushPayload payload = PushPayload.forNotice(PushType.NOTICE_CHANGED, title, changedBody(notice), notice.getId());
         for (Device device : plannedDevices(notice.getId())) {
             dispatcher.dispatch(device, payload, null, notice.getRevision(), notice.isSimulated());
         }
@@ -165,9 +165,8 @@ public class NoticeAlerts {
             if (!prepStartsOn(notice.card(), today)) {
                 continue;
             }
-            String deadline = deadlineText(notice);
-            String body = deadline == null ? notice.displayTitle() : notice.displayTitle() + " · 마감 " + deadline;
-            PushPayload payload = PushPayload.forNotice(PushType.PREP_START, "오늘부터 준비하세요", body, notice.id());
+            PushPayload payload = PushPayload.forNotice(PushType.PREP_START, notice.displayTitle(),
+                    prepStartBody(notice), notice.id());
             entry.getValue().forEach(device -> dispatcher.dispatch(device, payload, null, 0));
         }
     }
@@ -179,10 +178,43 @@ public class NoticeAlerts {
             if (!deadlineSoon(notice.deadlineAt(), notice.deadlineAllDay(), now)) {
                 continue;
             }
-            PushPayload payload = PushPayload.forNotice(PushType.DEADLINE, deadlineTitle(notice, now),
-                    "신청 예정으로 둔 공지예요.", notice.id());
+            PushPayload payload = PushPayload.forNotice(PushType.DEADLINE, notice.displayTitle(),
+                    deadlineBody(notice, now), notice.id());
             entry.getValue().forEach(device -> dispatcher.dispatch(device, payload, null, 0));
         }
+    }
+
+    /** 테스트 푸시(POST /internal/push/test)도 실제 알림과 같은 제목·본문·빠른 동작 형식으로 만든다. */
+    public PushPayload previewPayload(PushType type, Notice notice) {
+        String displayTitle = DisplayTitles.clean(notice.getTitle(), notice.getDepartment());
+        NoticeAlertRow row = new NoticeAlertRow(notice.getId(), notice.getTitle(), notice.getDepartment(),
+                notice.getDeadlineAt(), notice.isDeadlineAllDay(), notice.getRevision(), notice.getCard());
+        return switch (type) {
+            case NEW_NOTICE -> PushPayload.forNotice(PushType.NEW_NOTICE, displayTitle,
+                    notice.getCard() != null && notice.getCard().summary() != null
+                            ? notice.getCard().summary() : "새 공지가 올라왔어요.",
+                    notice.getId());
+            case SERIES_POSTED -> PushPayload.forNotice(PushType.SERIES_POSTED, "기다리던 공지가 올라왔어요",
+                    displayTitle, notice.getId());
+            case NOTICE_CHANGED -> PushPayload.forNotice(PushType.NOTICE_CHANGED, displayTitle,
+                    changedBody(notice), notice.getId());
+            case PREP_START -> PushPayload.forNotice(PushType.PREP_START, displayTitle,
+                    prepStartBody(row), notice.getId());
+            case DEADLINE -> PushPayload.forNotice(PushType.DEADLINE, displayTitle,
+                    notice.getDeadlineAt() != null ? deadlineBody(row, clock.instant())
+                            : "오늘 18:00 마감이에요",
+                    notice.getId());
+        };
+    }
+
+    static String changedBody(Notice notice) {
+        String summary = notice.getChangeSummary();
+        return summary == null || summary.isBlank() ? "공지 내용이 바뀌었어요." : summary;
+    }
+
+    static String prepStartBody(NoticeAlertRow notice) {
+        String deadline = deadlineText(notice);
+        return deadline == null ? "오늘부터 준비하세요." : "오늘부터 준비하세요 · 마감 " + deadline;
     }
 
     /** 마감이 24시간 안. 날짜만 있는 마감은 마감 전날 00:00부터 그날이 끝날 때까지. */
@@ -209,14 +241,14 @@ public class NoticeAlerts {
         return notice.isDeadlineAllDay() ? !now.isBefore(deadline.plus(Duration.ofDays(1))) : !now.isBefore(deadline);
     }
 
-    /** 예: "계절학기 수강신청 오늘 18:00 마감", 날짜만 있으면 "계절학기 수강신청 내일까지" */
-    static String deadlineTitle(NoticeAlertRow notice, Instant now) {
+    /** 예: "오늘 18:00 마감이에요", 날짜만 있으면 "내일까지예요" */
+    static String deadlineBody(NoticeAlertRow notice, Instant now) {
         LocalDate today = LocalDate.ofInstant(now, KoreanTime.ZONE);
         var deadline = notice.deadlineAt().atZone(KoreanTime.ZONE);
         String day = deadline.toLocalDate().equals(today) ? "오늘" : "내일";
         return notice.deadlineAllDay()
-                ? notice.displayTitle() + " " + day + "까지"
-                : notice.displayTitle() + " " + day + " " + deadline.format(TIME) + " 마감";
+                ? day + "까지예요"
+                : day + " " + deadline.format(TIME) + " 마감이에요";
     }
 
     static boolean prepStartsOn(Card card, LocalDate day) {
