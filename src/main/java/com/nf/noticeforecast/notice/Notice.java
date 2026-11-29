@@ -97,6 +97,17 @@ public class Notice {
     @Column(nullable = false)
     private int revision;
 
+    /** 공지 종류 APPLY(신청형)·INFO(안내형). 카드가 없으면 제목으로 정한다(CLAUDE.md 16.1, NoticeClassifier) */
+    @Column(length = 10)
+    private String kind;
+
+    /** 목록의 topic. 카드의 category, 카드가 없으면 제목에 "기숙사"가 있을 때만 DORM(CLAUDE.md 16.4) */
+    @Column(length = 20)
+    private String topic;
+
+    /** 목록(openOnly)에서 닫히는 시각. null이면 계속 열림(CLAUDE.md 16.2) */
+    private Instant closesAt;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -124,6 +135,18 @@ public class Notice {
         this.revision = 0;
         this.createdAt = now;
         this.updatedAt = now;
+        reclassify();
+    }
+
+    /** 종류·분류·닫히는 시각을 지금 제목·카드·마감으로 다시 정한다. 값이 바뀌면 true */
+    public boolean reclassify() {
+        NoticeClassifier.Classification c = NoticeClassifier.classify(title, card, postedAt, deadlineAt, deadlineAllDay);
+        boolean changed = !Objects.equals(kind, c.kind()) || !Objects.equals(topic, c.topic())
+                || !Objects.equals(closesAt, c.closesAt());
+        this.kind = c.kind();
+        this.topic = c.topic();
+        this.closesAt = c.closesAt();
+        return changed;
     }
 
     public NoticeCategory getCategory() {
@@ -172,6 +195,7 @@ public class Notice {
         this.extractionReason = null;
         this.extractedAt = now;
         this.updatedAt = now;
+        reclassify();
         return changes;
     }
 
@@ -182,6 +206,7 @@ public class Notice {
         this.extractionReason = reason.name();
         this.extractedAt = now;
         this.updatedAt = now;
+        reclassify();
     }
 
     public boolean refreshBody(Notice recrawled, Instant now) {
@@ -202,6 +227,7 @@ public class Notice {
         this.extractionStatus = recrawled.extractionStatus;
         this.extractionReason = recrawled.extractionReason;
         this.updatedAt = now;
+        reclassify();
         return true;
     }
 }

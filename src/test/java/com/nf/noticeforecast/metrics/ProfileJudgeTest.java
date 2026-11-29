@@ -68,13 +68,24 @@ class ProfileJudgeTest {
     }
 
     @Test
-    void flagsAndMissingProfileValues() {
+    void dormResidentIsUnknownAndMissingProfileValuesAreConditional() {
+        // 프로필이 "기숙사 공지 보기 O/X"로 바뀌어 기숙사생 조건은 판정할 수 없다(CLAUDE.md 16.4).
         assertThat(ProfileJudge.judge(card(true, cond("DORM_RESIDENT", "IN", "TRUE")), DESIGN_WITH_CS))
-                .isEqualTo(Verdict.ELIGIBLE);
+                .isEqualTo(Verdict.CONDITIONAL);
         assertThat(ProfileJudge.judge(card(true, cond("DORM_RESIDENT", "IN", "TRUE")), CS_JUNIOR))
-                .isEqualTo(Verdict.HIDDEN);
+                .isEqualTo(Verdict.CONDITIONAL);
         assertThat(ProfileJudge.judge(card(true, cond("SEMESTER_COUNT", "GTE", "4")), CS_JUNIOR))
                 .isEqualTo(Verdict.CONDITIONAL);
+    }
+
+    @Test
+    void infoNoticeSkipsConditionsButNotForStudentsStillHides() {
+        Card info = new Card("요약", true, List.of(cond("GRADE", "IN", "4")), List.of(), List.of(), null,
+                "INFO", "GENERAL", null);
+        Card infoForStaff = new Card("요약", false, List.of(), List.of(), List.of(), null, "INFO", "GENERAL", null);
+
+        assertThat(ProfileJudge.judge(info, CS_JUNIOR)).isEqualTo(Verdict.ELIGIBLE);
+        assertThat(ProfileJudge.judge(infoForStaff, CS_JUNIOR)).isEqualTo(Verdict.HIDDEN);
     }
 
     static Card card(boolean forStudents, CardCondition... conditions) {

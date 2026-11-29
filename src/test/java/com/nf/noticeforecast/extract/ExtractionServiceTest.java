@@ -40,7 +40,8 @@ class ExtractionServiceTest {
         PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
         when(txManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         return new ExtractionService(noticeRepository, noticeChangeRepository, noticeAlerts, extractor,
-                attachmentCollector, llmProperties, new TransactionTemplate(txManager));
+                attachmentCollector, llmProperties, new TransactionTemplate(txManager),
+                new ExtractionWindow(mock(com.nf.noticeforecast.forecast.TermCalendarRepository.class)));
     }
 
     private static Notice pendingNotice(long id, String bodyHash) {

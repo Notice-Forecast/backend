@@ -39,7 +39,8 @@ public class PrepSchedule {
         Optional<ScheduleItem> suggested = card.schedule().stream().filter(item -> PREP_START.equals(item.type()))
                 .findFirst();
         Optional<LocalDate> deadline = deadlineDate(card);
-        if (deadline.isEmpty()) {
+        // 안내형은 신청 예정 버튼이 없어 준비 시작 알림도 없으니 PREP_START를 만들지 않는다(CLAUDE.md 16.1).
+        if (deadline.isEmpty() || card.infoKind()) {
             return withSchedule(card, others);
         }
         Optional<ScheduleItem> prep = decide(card.documents(), suggested, deadline.get(), postedDate);
@@ -109,7 +110,6 @@ public class PrepSchedule {
     }
 
     private static Card withSchedule(Card card, List<ScheduleItem> schedule) {
-        return new Card(card.summary(), card.forStudents(), card.conditions(), schedule, card.documents(),
-                card.howToApply());
+        return card.withSchedule(schedule);
     }
 }

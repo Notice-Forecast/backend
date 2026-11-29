@@ -15,6 +15,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -27,6 +29,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class CardExtractor {
 
     private static final int MAX_ATTEMPTS = 2;
+    /** 크롤러가 본문을 이미지뿐으로 보는 기준(NoticeCrawler)과 같다. */
+    static final int IMAGE_ONLY_BODY_LENGTH = 50;
 
     private final LlmClient llmClient;
     private final JsonMapper jsonMapper;
@@ -93,7 +97,17 @@ public class CardExtractor {
             }
             Card card;
             try {
-                card = jsonMapper.readValue(result.text(), Card.class);
+                JsonNode node = jsonMapper.readTree(result.text());
+                if (node instanceof ObjectNode object && object.path(CardSchema.READABLE).isBoolean()
+                        && !object.path(CardSchema.READABLE).booleanValue()) {
+                    log.info("llm judged notice content unreadable");
+                    return new Rejected(List.of("AI가 공지 내용을 알 수 없다고 판단했습니다."), attempt,
+                            unreadableReason(input));
+                }
+                if (node instanceof ObjectNode object) {
+                    object.remove(CardSchema.READABLE);
+                }
+                card = jsonMapper.treeToValue(node, Card.class);
             } catch (JacksonException e) {
                 errors = List.of("JSON을 읽을 수 없습니다: " + e.getOriginalMessage());
                 continue;
@@ -107,6 +121,13 @@ public class CardExtractor {
             log.info("card validation failed (attempt {}): {}", attempt, errors);
         }
         return new Rejected(errors, MAX_ATTEMPTS);
+    }
+
+    /** 본문 글자가 거의 없으면 본문이 이미지인 경우라 IMAGE_ONLY, 본문이 있는데도 알 수 없으면 첨부를 읽지 못한 것으로 본다. */
+    static ExtractionReason unreadableReason(Input input) {
+        String body = input.bodyText() == null ? "" : input.bodyText().strip();
+        return body.length() < IMAGE_ONLY_BODY_LENGTH ? ExtractionReason.IMAGE_ONLY
+                : ExtractionReason.ATTACHMENT_UNREADABLE;
     }
 
     static Deadline deadlineOf(Card card) {

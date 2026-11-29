@@ -29,6 +29,17 @@ class ServerEligibilityTest {
     private final Device csie3 = device("컴퓨터정보공학부", List.of("공간디자인ㆍ소비자학과"), 3, EnrollmentStatus.ENROLLED);
 
     @Test
+    void infoNoticeIgnoresConditionsButNotForStudentsStillExcludes() {
+        Device freshman = device("경영학과", List.of(), 1, EnrollmentStatus.ENROLLED);
+        Card info = new Card("요약", true, List.of(condition("GRADE", "IN", "4")), List.of(), List.of(), null,
+                "INFO", "ACADEMIC", null);
+        Card infoForStaff = new Card("요약", false, List.of(), List.of(), List.of(), null, "INFO", "GENERAL", null);
+
+        assertThat(ServerEligibility.notExcluded(info, freshman)).isTrue();
+        assertThat(ServerEligibility.notExcluded(infoForStaff, freshman)).isFalse();
+    }
+
+    @Test
     void 확인할_수_있는_조건이_모두_맞거나_확인_불가면_보낸다() {
         assertThat(ServerEligibility.notExcluded(card(true,
                 condition("DEPARTMENT", "IN", "컴퓨터정보공학부"),

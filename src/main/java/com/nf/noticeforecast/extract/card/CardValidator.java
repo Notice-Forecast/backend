@@ -39,6 +39,12 @@ public final class CardValidator {
         if (card.forStudents() == null) {
             errors.add("forStudents가 비어 있습니다.");
         }
+        if (!CardEnums.in(CardEnums.KINDS, card.kind())) {
+            errors.add("kind는 APPLY 또는 INFO여야 합니다.");
+        }
+        if (!CardEnums.in(CardEnums.TOPICS, card.category())) {
+            errors.add("category는 " + CardEnums.TOPICS + " 중 하나여야 합니다.");
+        }
         for (int i = 0; i < card.conditions().size(); i++) {
             validateCondition("conditions[" + i + "]", card.conditions().get(i), bodyText, attachmentTexts, errors);
         }

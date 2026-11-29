@@ -67,9 +67,9 @@ class NoticeAlertsTest {
 
     @Test
     void 마감_임박_제목은_오늘_내일과_시각을_붙인다() {
-        assertThat(NoticeAlerts.deadlineTitle(new NoticeAlertRow(10L, "계절학기 수강신청",
+        assertThat(NoticeAlerts.deadlineTitle(new NoticeAlertRow(10L, "계절학기 수강신청", null,
                 Instant.parse("2026-11-28T09:00:00Z"), false, 1, null), NOW)).isEqualTo("계절학기 수강신청 오늘 18:00 마감");
-        assertThat(NoticeAlerts.deadlineTitle(new NoticeAlertRow(10L, "계절학기 수강신청",
+        assertThat(NoticeAlerts.deadlineTitle(new NoticeAlertRow(10L, "계절학기 수강신청", null,
                 Instant.parse("2026-11-28T15:00:00Z"), true, 1, null), NOW)).isEqualTo("계절학기 수강신청 내일까지");
     }
 
@@ -167,7 +167,7 @@ class NoticeAlertsTest {
         when(statuses.findAllByStatus("PLANNED")).thenReturn(List.of(status));
         when(devices.findAllById(any())).thenReturn(List.of(device));
         when(notices.findAlertRows(any())).thenReturn(List.of(
-                new NoticeAlertRow(10L, "계절학기 수강신청", NOW.plusSeconds(3_600), false, 3, card())));
+                new NoticeAlertRow(10L, "계절학기 수강신청", null, NOW.plusSeconds(3_600), false, 3, card())));
 
         alerts.sendDeadlines();
         alerts.sendPrepStarts();

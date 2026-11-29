@@ -16,9 +16,18 @@ public final class CardEnums {
     public static final List<String> AI_SCHEDULE_SOURCES = List.of("NOTICE", "AI_SUGGESTED");
     public static final List<String> DOCUMENT_TYPES = List.of("RECOMMENDATION", "CERTIFICATE", "SELF_INTRODUCTION",
             "APPLICATION_FORM", "OTHER");
+    public static final List<String> KINDS = List.of(Card.APPLY, Card.INFO);
+    /** card.category(목록 topic). 게시판 분류와 달리 DEPARTMENT는 없다(11/28 결정). */
+    public static final List<String> TOPICS = List.of("ACADEMIC", "SCHOLARSHIP", "CAREER", "EVENT", "DORM",
+            "GENERAL");
     public static final String BODY_SOURCE = "본문";
     public static final String ATTACHMENT_SOURCE_PREFIX = "첨부: ";
 
     private CardEnums() {
+    }
+
+    /** List.of(...).contains(null)은 NPE를 던져서, 값이 없을 수 있는 필드는 이것으로 확인한다. */
+    public static boolean in(List<String> values, String value) {
+        return value != null && values.contains(value);
     }
 }

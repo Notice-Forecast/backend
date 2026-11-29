@@ -20,7 +20,8 @@ class CardExtractorTest {
             LocalDate.of(2026, 11, 25), BODY, Map.of());
 
     private static final String VALID = """
-            {"summary":"11/26 17시까지 신청합니다.","forStudents":true,
+            {"readable":true,"summary":"11/26 17시까지 신청합니다.","forStudents":true,"kind":"APPLY","category":"SCHOLARSHIP",
+             "contact":"학생지원팀(내선 4166)",
              "conditions":[{"field":"GRADE","op":"IN","values":["3","4"],"evidence":"3·4학년 재학생","evidenceSource":"본문"}],
              "schedule":[{"type":"APPLY_END","label":"신청 마감","at":"2026-11-26T17:00:00+09:00","allDay":false,"source":"NOTICE"}],
              "documents":[],"howToApply":null}
@@ -84,6 +85,32 @@ class CardExtractorTest {
         assertThat(outcome).isInstanceOfSatisfying(CardExtractor.Extracted.class,
                 e -> assertThat(e.attempts()).isEqualTo(2));
         assertThat(llm.requests.get(1).user()).contains("검사에서 실패").contains("3학년 이상");
+    }
+
+    @Test
+    void keepsKindCategoryContactAndDropsReadableFlag() {
+        CardExtractor.Outcome outcome = run(new FakeLlm().reply(VALID));
+
+        assertThat(outcome).isInstanceOfSatisfying(CardExtractor.Extracted.class, e -> {
+            assertThat(e.card().kind()).isEqualTo("APPLY");
+            assertThat(e.card().category()).isEqualTo("SCHOLARSHIP");
+            assertThat(e.card().contact()).isEqualTo("학생지원팀(내선 4166)");
+        });
+    }
+
+    @Test
+    void unreadableContentGoesToNeedsOriginalWithoutRetry() {
+        FakeLlm llm = new FakeLlm().reply(VALID.replace("\"readable\":true", "\"readable\":false"));
+
+        assertThat(run(llm)).isInstanceOfSatisfying(CardExtractor.Rejected.class, r -> {
+            assertThat(r.reason()).isEqualTo(com.nf.noticeforecast.notice.ExtractionReason.ATTACHMENT_UNREADABLE);
+            assertThat(r.attempts()).isEqualTo(1);
+        });
+        assertThat(llm.requests).hasSize(1);
+        CardExtractor.Input emptyBody = new CardExtractor.Input("안내", "학사행정팀", LocalDate.of(2026, 11, 24), "",
+                Map.of("양식.hwp", "인정표"));
+        assertThat(CardExtractor.unreadableReason(emptyBody))
+                .isEqualTo(com.nf.noticeforecast.notice.ExtractionReason.IMAGE_ONLY);
     }
 
     @Test

@@ -87,8 +87,8 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
     int moveSeries(Long from, Long to);
 
     @Query("""
-            select new com.nf.noticeforecast.notice.NoticeAlertRow(n.id, n.title, n.deadlineAt, n.deadlineAllDay,
-                n.revision, n.card)
+            select new com.nf.noticeforecast.notice.NoticeAlertRow(n.id, n.title, n.department, n.deadlineAt,
+                n.deadlineAllDay, n.revision, n.card)
             from Notice n
             where n.id in :ids
             """)
@@ -112,4 +112,19 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
               and n.postedAt >= :since
             """)
     List<NoticeCardRow> findCardRowsPostedSince(Instant since);
+
+    /** 종류·분류·닫힘 채우기용(NoticeClassificationBackfill). 목록에 나오는 공지만 본문 없이 읽는다. */
+    @Query("""
+            select new com.nf.noticeforecast.notice.NoticeClassRow(n.id, n.title, n.card, n.postedAt, n.deadlineAt,
+                n.deadlineAllDay, n.kind, n.topic, n.closesAt)
+            from Notice n
+            where n.bodyHash is not null or n.extractionStatus <> 'PENDING'
+            """)
+    List<NoticeClassRow> findClassRows();
+
+    /** 이 세 열만 고친다. 엔티티 전체를 저장하면 그 사이 크롤러가 바꾼 값을 덮어쓸 수 있어서다. */
+    @Modifying
+    @Transactional
+    @Query("update Notice n set n.kind = :kind, n.topic = :topic, n.closesAt = :closesAt where n.id = :id")
+    int updateClassification(Long id, String kind, String topic, Instant closesAt);
 }

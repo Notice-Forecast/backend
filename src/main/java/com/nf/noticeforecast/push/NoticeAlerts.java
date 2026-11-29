@@ -9,6 +9,7 @@ import com.nf.noticeforecast.extract.card.ScheduleItem;
 import com.nf.noticeforecast.global.time.KoreanTime;
 import com.nf.noticeforecast.notice.CardDiff;
 import com.nf.noticeforecast.notice.DepartmentNames;
+import com.nf.noticeforecast.notice.DisplayTitles;
 import com.nf.noticeforecast.notice.MyStatus;
 import com.nf.noticeforecast.notice.Notice;
 import com.nf.noticeforecast.notice.NoticeAlertRow;
@@ -35,7 +36,8 @@ import org.springframework.stereotype.Service;
 /**
  * 공지 알림을 고르고 보낸다(CLAUDE.md 9.2~9.3, 문구는 11/28 결정).
  * <ul>
- *   <li>새 공지: 카드가 저장된 직후. 게시 48시간 이내이고 마감 전인 공지만(11/28 결정). 상태가 없고 matchFilter로 불충족이 없는 기기.
+ *   <li>새 공지: 카드가 저장된 직후. 게시 48시간 이내이고 목록에서 닫히기 전인 공지만(11/28·11/29 결정). 상태가 없고 matchFilter로 불충족이 없는 기기.
+ *   안내형은 자격 판정 없이 모두에게 보낸다(11/29 결정).
  *   학과 공지는 주전공·추가 전공이 그 학과인 기기만. 공지당 1회.</li>
  *   <li>공지 변경: 카드가 바뀐 직후(revision 상승). 그 공지가 신청 예정인 기기. 자격이 완화돼 새로 해당하게 된 기기는 새 공지를 그때 받는다.</li>
  *   <li>준비 시작: 매일 09:00. 신청 예정이고 PREP_START가 오늘.</li>
@@ -82,13 +84,14 @@ public class NoticeAlerts {
         Instant now = clock.instant();
         if (notice.getCard() == null
                 || (!skipAgeWindow && notice.getPostedAt().isBefore(now.minus(NEW_NOTICE_WINDOW)))
-                || deadlinePassed(notice, now)) {
+                || closed(notice, now)) {
             return;
         }
         NoticeSource source = sourceRepository.findById(notice.getSourceId()).orElse(null);
         Set<String> withStatus = statusRepository.findAllByNoticeId(notice.getId()).stream()
                 .map(NoticeStatus::getDeviceId).collect(Collectors.toSet());
-        PushPayload payload = PushPayload.forNotice(PushType.NEW_NOTICE, notice.getTitle(),
+        PushPayload payload = PushPayload.forNotice(PushType.NEW_NOTICE,
+                DisplayTitles.clean(notice.getTitle(), notice.getDepartment()),
                 notice.getCard().summary(), notice.getId());
         int sent = 0;
         for (Device device : subscribedDevices()) {
@@ -119,7 +122,7 @@ public class NoticeAlerts {
                 continue;
             }
             String deadline = deadlineText(notice);
-            String body = deadline == null ? notice.title() : notice.title() + " · 마감 " + deadline;
+            String body = deadline == null ? notice.displayTitle() : notice.displayTitle() + " · 마감 " + deadline;
             PushPayload payload = PushPayload.forNotice(PushType.PREP_START, "오늘부터 준비하세요", body, notice.id());
             entry.getValue().forEach(device -> dispatcher.dispatch(device, payload, null, 0));
         }
@@ -149,6 +152,11 @@ public class NoticeAlerts {
         return now.isBefore(deadline) && !deadline.isAfter(now.plus(DEADLINE_WINDOW));
     }
 
+    /** 목록에서 닫혔는지(CLAUDE.md 16.2). 신청형은 마감, 안내형은 마지막 일정 또는 게시 7일 */
+    static boolean closed(Notice notice, Instant now) {
+        return notice.getClosesAt() != null && !now.isBefore(notice.getClosesAt());
+    }
+
     static boolean deadlinePassed(Notice notice, Instant now) {
         Instant deadline = notice.getDeadlineAt();
         if (deadline == null) {
@@ -163,8 +171,8 @@ public class NoticeAlerts {
         var deadline = notice.deadlineAt().atZone(KoreanTime.ZONE);
         String day = deadline.toLocalDate().equals(today) ? "오늘" : "내일";
         return notice.deadlineAllDay()
-                ? notice.title() + " " + day + "까지"
-                : notice.title() + " " + day + " " + deadline.format(TIME) + " 마감";
+                ? notice.displayTitle() + " " + day + "까지"
+                : notice.displayTitle() + " " + day + " " + deadline.format(TIME) + " 마감";
     }
 
     static boolean prepStartsOn(Card card, LocalDate day) {

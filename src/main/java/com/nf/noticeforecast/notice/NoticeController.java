@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -43,12 +44,14 @@ public class NoticeController {
             @Parameter(description = "이 시각 이후 바뀐 공지만. +는 %2B로 인코딩하거나 Z(UTC)로 보냅니다",
                     example = "2026-11-28T00:00:00+09:00")
             @RequestParam(required = false) String updatedSince,
-            @Parameter(description = "내 상태 필터. X-Device-Id 필요") @RequestParam(required = false) MyStatus myStatus,
+            @Parameter(description = "내 상태 필터. 쉼표로 여러 값(예: APPLIED,DISMISSED). 없으면 신청 완료·관심 없음을 뺀 목록. X-Device-Id 필요")
+            @RequestParam(required = false) List<MyStatus> myStatus,
+            @Parameter(description = "공지 종류 필터. APPLY(신청형) 또는 INFO(안내형)") @RequestParam(required = false) NoticeKind kind,
             @Parameter(description = "관심 없음으로 고른 공지 포함") @RequestParam(defaultValue = "false") boolean includeDismissed,
             @Parameter(description = "다음 페이지 cursor") @RequestParam(required = false) String cursor,
             @Parameter(description = "기본 20, 최대 50") @RequestParam(required = false) Integer size) {
         return noticeQueryService.list(device, new NoticeQueryService.ListQuery(category, openOnly,
-                NoticeQueryService.parseUpdatedSince(updatedSince), myStatus, includeDismissed, cursor, size));
+                NoticeQueryService.parseUpdatedSince(updatedSince), myStatus, includeDismissed, cursor, size, kind));
     }
 
     @Operation(summary = "공지 상세", security = @SecurityRequirement(name = OpenApiConfig.DEVICE_ID))

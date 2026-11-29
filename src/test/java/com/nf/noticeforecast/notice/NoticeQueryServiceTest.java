@@ -118,7 +118,7 @@ class NoticeQueryServiceTest {
         when(sourceIdPath.in(Set.of(1L))).thenReturn(mock(Predicate.class));
         when(cb.and(any(Predicate[].class))).thenReturn(mock(Predicate.class));
 
-        NoticeQueryService.ListQuery query = new NoticeQueryService.ListQuery(null, false, null, null, false, null, 20);
+        NoticeQueryService.ListQuery query = new NoticeQueryService.ListQuery(null, false, null, null, false, null, 20, null);
         service.spec(query, null, Set.of(1L), null, Instant.parse("2026-11-28T00:00:00Z"))
                 .toPredicate(root, mock(CriteriaQuery.class), cb);
 

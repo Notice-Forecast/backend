@@ -31,10 +31,8 @@ public class ForecastController {
     @GetMapping
     public ForecastListResponse list(
             @CurrentDevice Device device,
-            @Parameter(description = "계열 이름 검색") @RequestParam(required = false) String q,
-            @Parameter(description = "관심 영역(쉼표 구분, 공지 분류 값)", example = "ACADEMIC,SCHOLARSHIP")
-            @RequestParam(required = false) String interests) {
-        return forecastService.list(device, q, interests);
+            @Parameter(description = "계열 이름 검색") @RequestParam(required = false) String q) {
+        return forecastService.list(device, q);
     }
 
     @Operation(summary = "예보 상세",

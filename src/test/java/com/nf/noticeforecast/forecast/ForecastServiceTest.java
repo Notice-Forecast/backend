@@ -98,7 +98,7 @@ class ForecastServiceTest {
         when(followRepository.findAllByDeviceId("dev-1")).thenReturn(List.of(
                 SeriesFollow.of("dev-1", 1L, FollowNotify.IMMEDIATE, FollowSource.RECOMMENDED, NOW)));
 
-        ForecastListResponse response = service.list(device("컴퓨터정보공학부"), null, null);
+        ForecastListResponse response = service.list(device("컴퓨터정보공학부"), null);
 
         assertThat(response.following()).extracting(ForecastListResponse.FollowingItem::seriesId).containsExactly(1L);
         assertThat(response.recommended()).extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(2L);
@@ -112,7 +112,7 @@ class ForecastServiceTest {
                 row(12L, 3L, 3L, LocalDate.of(2026, 3, 10), null)));
         when(followRepository.findAllByDeviceId("dev-1")).thenReturn(List.of());
 
-        ForecastListResponse response = service.list(device("컴퓨터정보공학부"), "경영 특강", null);
+        ForecastListResponse response = service.list(device("컴퓨터정보공학부"), "경영 특강");
 
         assertThat(response.recommended()).extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(3L);
     }
@@ -140,7 +140,7 @@ class ForecastServiceTest {
     }
 
     @Test
-    void 구독은_저장하고_이미_있으면_notify만_바꾸며_잘못된_interests는_400이다() {
+    void 구독은_저장하고_DAILY는_400이다() {
         ForecastSeries s1 = seed(1L, "복수전공 변경 신청", "학사지원팀", "ACADEMIC", SeriesAnchor.TERM_END);
         when(seriesRepository.findById(1L)).thenReturn(Optional.of(s1));
         when(noticeRepository.findForecastNoticesBySeriesIds(List.of(1L))).thenReturn(List.of(
@@ -157,13 +157,10 @@ class ForecastServiceTest {
 
         service.unfollow("dev-1", 1L);
         verify(followRepository).deleteOne("dev-1", 1L);
-
-        assertThatThrownBy(() -> ForecastService.parseInterests("INVALID_CAT"))
-                .isInstanceOfSatisfying(InvalidFieldException.class, e -> assertThat(e.getField()).isEqualTo("interests"));
     }
 
     @Test
-    void 자격_조건이_불충족이면_interests가_맞아도_추천하지_않는다() {
+    void 자격_조건이_불충족이면_추천하지_않는다() {
         ForecastSeries scholarship = seed(1L, "휴학생 장학", "학생지원팀", "SCHOLARSHIP", SeriesAnchor.TERM_START);
         Card leaveOnly = new Card("요약", true,
                 List.of(new CardCondition("ENROLLMENT_STATUS", "IN", List.of("LEAVE"), "근거", "본문")),
@@ -173,20 +170,20 @@ class ForecastServiceTest {
                 row(10L, 1L, 1L, LocalDate.of(2026, 3, 10), leaveOnly)));
         when(followRepository.findAllByDeviceId("dev-1")).thenReturn(List.of());
 
-        ForecastListResponse response = service.list(device("컴퓨터정보공학부"), null, "SCHOLARSHIP");
+        ForecastListResponse response = service.list(device("컴퓨터정보공학부"), null);
 
         assertThat(response.recommended()).isEmpty();
     }
 
     @Test
-    void interests에_DEPARTMENT가_있어도_다른_학과_계열은_추천하지_않는다() {
+    void 다른_학과_계열은_추천하지_않는다() {
         ForecastSeries bizSeries = seed(3L, "경영 특강 안내", "경영학과", "DEPARTMENT", SeriesAnchor.TERM_START);
         when(seriesRepository.findAllBySeedTrueOrderByIdAsc()).thenReturn(List.of(bizSeries));
         when(noticeRepository.findForecastNoticesBySeriesIds(List.of(3L))).thenReturn(List.of(
                 row(12L, 3L, 3L, LocalDate.of(2026, 3, 10), null)));
         when(followRepository.findAllByDeviceId("dev-1")).thenReturn(List.of());
 
-        ForecastListResponse response = service.list(device("컴퓨터정보공학부"), null, "DEPARTMENT");
+        ForecastListResponse response = service.list(device("컴퓨터정보공학부"), null);
 
         assertThat(response.recommended()).isEmpty();
     }
