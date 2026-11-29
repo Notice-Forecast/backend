@@ -214,6 +214,15 @@ public class Notice {
         reclassify();
     }
 
+    /**
+     * 카드의 학과 조건 값만 공식 학과 이름으로 고친 카드로 바꾼다(11/29, CardDepartmentBackfill). 내용이 바뀐 것이 아니라 표기만
+     * 맞춘 것이라 revision·변경 기록·추출 시각은 그대로 둔다.
+     */
+    public void rewriteCard(Card card, Instant now) {
+        this.card = card;
+        this.updatedAt = now;
+    }
+
     /** 카드는 null로 두고, 제목에서 읽은 마감(deadline_at)은 그대로 둔다(CLAUDE.md 8.1). */
     public void markNeedsOriginal(ExtractionReason reason, Instant now) {
         this.card = null;

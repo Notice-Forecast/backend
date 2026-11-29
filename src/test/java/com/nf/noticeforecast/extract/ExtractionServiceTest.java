@@ -41,7 +41,9 @@ class ExtractionServiceTest {
         when(txManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         return new ExtractionService(noticeRepository, noticeChangeRepository, noticeAlerts, extractor,
                 attachmentCollector, llmProperties, new TransactionTemplate(txManager),
-                new ExtractionWindow(mock(com.nf.noticeforecast.forecast.TermCalendarRepository.class)));
+                new ExtractionWindow(mock(com.nf.noticeforecast.forecast.TermCalendarRepository.class)),
+                new com.nf.noticeforecast.notice.DepartmentDirectory(
+                        mock(com.nf.noticeforecast.notice.NoticeSourceRepository.class)));
     }
 
     private static Notice pendingNotice(long id, String bodyHash) {

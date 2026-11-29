@@ -36,7 +36,7 @@
 | field | 쓰는 경우 | op와 values |
 | --- | --- | --- |
 | GRADE | 학년 | IN 또는 NOT_IN, values는 "1"~"4" (예: 3·4학년 → ["3","4"]) |
-| DEPARTMENT | 학과 | IN 또는 NOT_IN, values는 공지에 적힌 학과 이름 |
+| DEPARTMENT | 학과 | IN 또는 NOT_IN, values는 아래 "학과 목록"의 이름 |
 | ENROLLMENT_STATUS | 학적 | IN 또는 NOT_IN, values는 ENROLLED(재학), LEAVE(휴학), RETURNING(복학 예정), GRADUATE_STUDENT(대학원생), COMPLETED(수료) |
 | GPA | 평점 (4.5 만점) | GTE 또는 LTE와 숫자 하나 (예: ["3.0"]). 등급으로 적혀 있으면 숫자로 바꾼다: A+ 4.5, A0 4.0, B+ 3.5, B0 3.0, C+ 2.5, C0 2.0, D+ 1.5, D0 1.0. 백분위나 100점 만점 점수(예: "백분위 70점")는 GPA가 아니라 FREE_TEXT다 |
 | SEMESTER_COUNT | 이수·재학 학기 수 | GTE 또는 LTE와 숫자 하나 |
@@ -46,7 +46,9 @@
 | FREE_TEXT | 위 항목으로 나타낼 수 없는 조건 (예: 소득 구간, 나이, 중복 수혜 금지, 이수 학점, "성적기준 충족", 자격증) | MANUAL, [] |
 
 - 조건 하나에 한 줄이다. 한 문장에 조건이 여러 개면 나눈다(예: "3·4학년 재학생" → GRADE 한 줄, ENROLLMENT_STATUS 한 줄).
-- 대상 문장에 학과나 전공이 나오면 DEPARTMENT 조건으로 넣는다(예: "공간디자인·소비자학과 제1전공 및 제2전공 3·4학년 재학생" → DEPARTMENT ["공간디자인·소비자학과"], GRADE ["3","4"], ENROLLMENT_STATUS ["ENROLLED"]). 학과 이름은 공지에 적힌 그대로 쓴다. 단과대학 단위로 적혀 있으면 공지에 나열된 학과 이름을 모두 넣는다.
+- 대상 문장에 학과나 전공이 나오면 DEPARTMENT 조건으로 넣는다(예: "공간디자인·소비자학과 제1전공 및 제2전공 3·4학년 재학생" → DEPARTMENT ["공간디자인ㆍ소비자학과"], GRADE ["3","4"], ENROLLMENT_STATUS ["ENROLLED"]). 단과대학 단위로 적혀 있으면 공지에 나열된 학과를 모두 넣는다.
+- DEPARTMENT values에는 공지에 적힌 표기 대신 아래 "학과 목록"에서 같은 학과의 이름을 골라 그대로 쓴다(예: 공지의 "컴퓨터정보공학" → "컴퓨터정보공학부", "경영학" → "경영학과"). 목록에 없는 학과(대학원 학과 등)만 공지에 적힌 이름을 쓴다. 근거(evidence)는 이와 상관없이 원문 문장을 그대로 인용한다.
+- 학과 목록: {{departments}}
 - 판단이 안 서는 조건은 FREE_TEXT로 넣는다. 숫자 기준이 공지에 없으면 GPA로 바꾸지 말고 FREE_TEXT로 넣는다.
 
 ### schedule (일정)

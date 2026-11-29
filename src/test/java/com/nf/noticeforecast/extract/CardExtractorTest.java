@@ -114,6 +114,24 @@ class CardExtractorTest {
     }
 
     @Test
+    void putsOfficialDepartmentsInPromptAndSavesOfficialNames() {
+        String withDepartment = VALID.replace(
+                "\"conditions\":[",
+                "\"conditions\":[{\"field\":\"DEPARTMENT\",\"op\":\"IN\",\"values\":[\"컴퓨터정보공학\"],"
+                        + "\"evidence\":\"3·4학년 재학생\",\"evidenceSource\":\"본문\"},");
+        FakeLlm llm = new FakeLlm().reply(withDepartment);
+        CardExtractor.Input input = new CardExtractor.Input("장학생 선발", "학생지원팀", LocalDate.of(2026, 11, 25), BODY,
+                Map.of(), List.of("경영학과", "컴퓨터정보공학부"));
+
+        CardExtractor.Outcome outcome = new CardExtractor(llm, JsonMapper.builder().build(),
+                new PrepSchedule(PrepScheduleProperties.defaults())).extract(input, TODAY);
+
+        assertThat(llm.requests.getFirst().system()).contains("경영학과, 컴퓨터정보공학부");
+        assertThat(outcome).isInstanceOfSatisfying(CardExtractor.Extracted.class,
+                e -> assertThat(e.card().conditions().getFirst().values()).containsExactly("컴퓨터정보공학부"));
+    }
+
+    @Test
     void rejectsAfterSecondFailure() {
         FakeLlm llm = new FakeLlm().reply(MADE_UP_EVIDENCE).reply("{not json");
 

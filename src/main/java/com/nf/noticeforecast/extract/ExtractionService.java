@@ -7,6 +7,7 @@ import com.nf.noticeforecast.global.error.BusinessException;
 import com.nf.noticeforecast.global.error.ErrorCode;
 import com.nf.noticeforecast.global.time.KoreanTime;
 import com.nf.noticeforecast.notice.CardDiff;
+import com.nf.noticeforecast.notice.DepartmentDirectory;
 import com.nf.noticeforecast.notice.ExtractionReason;
 import com.nf.noticeforecast.notice.ExtractionStatus;
 import com.nf.noticeforecast.notice.Notice;
@@ -49,6 +50,7 @@ public class ExtractionService {
     private final LlmProperties llmProperties;
     private final TransactionTemplate transactionTemplate;
     private final ExtractionWindow extractionWindow;
+    private final DepartmentDirectory departmentDirectory;
 
     private final AtomicBoolean batchRunning = new AtomicBoolean(false);
     private final ExecutorService background = Executors.newSingleThreadExecutor(r -> {
@@ -161,11 +163,12 @@ public class ExtractionService {
         int retryLater = 0;
         int consecutiveRejected = 0;
         RobotsPolicy robots = attachmentCollector.newRobotsPolicy();
+        List<String> departments = departmentDirectory.officialNames();
         log.info("{} started: {} notices", label, ids.size());
         for (Long noticeId : ids) {
             CardExtractor.Outcome outcome;
             try {
-                outcome = extractOne(noticeId, force, upgrade, robots);
+                outcome = extractOne(noticeId, force, upgrade, robots, departments);
             } catch (RuntimeException e) {
                 log.warn("{} failed for notice {}: {}", label, noticeId, e.toString());
                 continue;
@@ -207,10 +210,13 @@ public class ExtractionService {
         if (!llmProperties.configured()) {
             throw new BusinessException(ErrorCode.LLM_NOT_CONFIGURED);
         }
-        return extractOne(noticeId, true, false, attachmentCollector.newRobotsPolicy());
+        return extractOne(noticeId, true, false, attachmentCollector.newRobotsPolicy(),
+                departmentDirectory.officialNames());
     }
 
-    private CardExtractor.Outcome extractOne(Long noticeId, boolean force, boolean upgrade, RobotsPolicy robots) {
+    /** @param departments 공식 학과 이름. 배치에서는 시작할 때 한 번만 읽어 넘긴다 */
+    private CardExtractor.Outcome extractOne(Long noticeId, boolean force, boolean upgrade, RobotsPolicy robots,
+                                             List<String> departments) {
         ReentrantLock lock = lockFor(noticeId);
         lock.lock();
         try {
@@ -271,7 +277,7 @@ public class ExtractionService {
 
             LocalDate postedAt = notice.getPostedAt().atZone(KoreanTime.ZONE).toLocalDate();
             CardExtractor.Input input = new CardExtractor.Input(notice.getTitle(), notice.getDepartment(), postedAt,
-                    notice.getBodyText(), attachmentTexts);
+                    notice.getBodyText(), attachmentTexts, departments);
             CardExtractor.Outcome outcome = extractor.extract(input, LocalDate.now(KoreanTime.ZONE));
             Instant now = Instant.now();
             switch (outcome) {
