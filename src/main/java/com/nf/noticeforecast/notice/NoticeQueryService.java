@@ -1,7 +1,11 @@
 package com.nf.noticeforecast.notice;
 
+import com.nf.noticeforecast.attachment.AttachmentText;
 import com.nf.noticeforecast.device.Device;
 import com.nf.noticeforecast.extract.card.Card;
+import com.nf.noticeforecast.forecast.ForecastCalculator;
+import com.nf.noticeforecast.forecast.TermCalendar;
+import com.nf.noticeforecast.forecast.TermCalendarRepository;
 import com.nf.noticeforecast.global.error.BusinessException;
 import com.nf.noticeforecast.global.error.ErrorCode;
 import com.nf.noticeforecast.global.error.InvalidFieldException;
@@ -26,7 +30,9 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,12 +51,14 @@ public class NoticeQueryService {
 
     public static final int DEFAULT_SIZE = 20;
     public static final int MAX_SIZE = 50;
+    static final int MAX_PAST_ROUNDS = 3;
     private static final Duration NEW_WINDOW = Duration.ofHours(48);
 
     private final NoticeRepository noticeRepository;
     private final NoticeSourceRepository noticeSourceRepository;
     private final NoticeStatusRepository noticeStatusRepository;
     private final NoticeChangeRepository noticeChangeRepository;
+    private final TermCalendarRepository termCalendarRepository;
     private final EntityManager entityManager;
     private final Clock clock;
 
@@ -136,8 +144,62 @@ public class NoticeQueryService {
                 deadlineText(notice), notice.getAttachments() == null ? List.of() : notice.getAttachments(),
                 notice.getRevision(), KoreanTime.from(notice.getUpdatedAt()), false,
                 new NoticeDetailResponse.Extraction(notice.getExtractionStatus(), notice.getExtractionReason(),
-                        KoreanTime.from(notice.getExtractedAt())),
-                notice.getCard(), notice.getChangeSummary(), changesOf(id), null, myStatus);
+                        KoreanTime.from(notice.getExtractedAt()), notice.getExtractionModel(),
+                        readAttachmentsOf(notice)),
+                notice.getCard(), pastRoundsOf(notice), notice.getChangeSummary(), changesOf(id), null, myStatus);
+    }
+
+    static List<String> readAttachmentsOf(Notice notice) {
+        if (notice.getAttachmentTexts() == null || notice.getAttachmentTexts().isEmpty()) {
+            return List.of();
+        }
+        return notice.getAttachmentTexts().stream()
+                .filter(AttachmentText::read)
+                .map(AttachmentText::name)
+                .distinct()
+                .toList();
+    }
+
+    /** 같은 계열의 지난 회차(학기마다 첫 게시, 최근 3개, 제목은 16.5 규칙 정리). 계열이 없으면 빈 배열. */
+    private List<NoticeDetailResponse.PastRound> pastRoundsOf(Notice notice) {
+        if (notice.getSeriesId() == null) {
+            return List.of();
+        }
+        List<NoticeTitleRow> sameSeries = noticeRepository.findTitlesBySeries(notice.getSeriesId());
+        if (sameSeries.isEmpty()) {
+            return List.of();
+        }
+        List<TermCalendar> sortedTerms = ForecastCalculator.withEstimatedNextTerms(
+                termCalendarRepository.findAll().stream()
+                        .sorted(Comparator.comparing(TermCalendar::getStartDate))
+                        .toList());
+        return selectPastRounds(notice, sameSeries, sortedTerms);
+    }
+
+    static List<NoticeDetailResponse.PastRound> selectPastRounds(Notice notice, List<NoticeTitleRow> sameSeries,
+                                                                 List<TermCalendar> sortedTerms) {
+        String currentTerm = ForecastCalculator.termOfSorted(
+                LocalDate.ofInstant(notice.getPostedAt(), KoreanTime.ZONE), sortedTerms);
+        Map<String, NoticeTitleRow> firstPerTerm = new LinkedHashMap<>();
+        sameSeries.stream()
+                .sorted(Comparator.comparing(NoticeTitleRow::postedAt).thenComparing(NoticeTitleRow::id))
+                .forEach(row -> {
+                    String term = ForecastCalculator.termOfSorted(
+                            LocalDate.ofInstant(row.postedAt(), KoreanTime.ZONE), sortedTerms);
+                    firstPerTerm.putIfAbsent(term, row);
+                });
+        return firstPerTerm.entrySet().stream()
+                .filter(entry -> !entry.getKey().equals(currentTerm))
+                .map(Map.Entry::getValue)
+                .filter(row -> !row.id().equals(notice.getId()) && row.postedAt().isBefore(notice.getPostedAt()))
+                .sorted(Comparator.comparing(NoticeTitleRow::postedAt).reversed()
+                        .thenComparing(NoticeTitleRow::id, Comparator.reverseOrder()))
+                .limit(MAX_PAST_ROUNDS)
+                .map(row -> new NoticeDetailResponse.PastRound(
+                        row.id(),
+                        DisplayTitles.clean(row.title(), row.department()),
+                        LocalDate.ofInstant(row.postedAt(), KoreanTime.ZONE).toString()))
+                .toList();
     }
 
     private List<NoticeDetailResponse.Change> changesOf(Long noticeId) {

@@ -85,6 +85,10 @@ public class Notice {
     @JdbcTypeCode(SqlTypes.JSON)
     private Card card;
 
+    /** 카드 추출에 사용한 LLM 모델(CLAUDE.md 7장, 11/29 추가). 추출 전·원문 확인 필요·기존 행은 null */
+    @Column(length = 50)
+    private String extractionModel;
+
     private Instant extractedAt;
 
     /** 공지 계열(forecast_series). 계열 판별 전에는 null */
@@ -181,6 +185,11 @@ public class Notice {
      * @return 바뀐 항목. 이전 카드가 없으면 빈 목록
      */
     public List<CardDiff.CardChange> applyCard(Card card, Instant deadlineAt, boolean deadlineAllDay, Instant now) {
+        return applyCard(card, deadlineAt, deadlineAllDay, null, now);
+    }
+
+    public List<CardDiff.CardChange> applyCard(Card card, Instant deadlineAt, boolean deadlineAllDay,
+                                               String extractionModel, Instant now) {
         List<CardDiff.CardChange> changes = CardDiff.diff(this.card, card);
         if (this.card == null || !changes.isEmpty()) {
             this.revision++;
@@ -193,6 +202,7 @@ public class Notice {
         this.deadlineAllDay = deadlineAt != null && deadlineAllDay;
         this.extractionStatus = ExtractionStatus.DONE.name();
         this.extractionReason = null;
+        this.extractionModel = extractionModel;
         this.extractedAt = now;
         this.updatedAt = now;
         reclassify();
@@ -204,11 +214,17 @@ public class Notice {
      * revision·변경 요약은 그대로 두고 변경 기록도 남기지 않는다.
      */
     public void replaceCard(Card card, Instant deadlineAt, boolean deadlineAllDay, Instant now) {
+        replaceCard(card, deadlineAt, deadlineAllDay, null, now);
+    }
+
+    public void replaceCard(Card card, Instant deadlineAt, boolean deadlineAllDay,
+                            String extractionModel, Instant now) {
         this.card = card;
         this.deadlineAt = deadlineAt;
         this.deadlineAllDay = deadlineAt != null && deadlineAllDay;
         this.extractionStatus = ExtractionStatus.DONE.name();
         this.extractionReason = null;
+        this.extractionModel = extractionModel;
         this.extractedAt = now;
         this.updatedAt = now;
         reclassify();
@@ -228,6 +244,7 @@ public class Notice {
         this.card = null;
         this.extractionStatus = ExtractionStatus.NEEDS_ORIGINAL.name();
         this.extractionReason = reason.name();
+        this.extractionModel = null;
         this.extractedAt = now;
         this.updatedAt = now;
         reclassify();

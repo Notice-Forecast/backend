@@ -31,6 +31,8 @@ public record NoticeDetailResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Extraction extraction,
         @Schema(nullable = true, description = "NEEDS_ORIGINAL이거나 아직 추출 전이면 null",
                 requiredMode = Schema.RequiredMode.REQUIRED) Card card,
+        @Schema(description = "같은 계열의 지난 회차(학기마다 첫 게시, 최근 3개). 계열이 없으면 빈 배열",
+                requiredMode = Schema.RequiredMode.REQUIRED) List<PastRound> pastRounds,
         @Schema(nullable = true, example = "마감이 11/16에서 11/18로 연장됐어요.",
                 requiredMode = Schema.RequiredMode.REQUIRED) String changeSummary,
         @Schema(description = "revision이 오른 기록, 최신순", requiredMode = Schema.RequiredMode.REQUIRED) List<Change> changes,
@@ -43,7 +45,21 @@ public record NoticeDetailResponse(
             @Schema(example = "DONE", requiredMode = Schema.RequiredMode.REQUIRED) ExtractionStatus status,
             @Schema(nullable = true, example = "IMAGE_ONLY", requiredMode = Schema.RequiredMode.REQUIRED) ExtractionReason reason,
             @Schema(nullable = true, example = "2026-11-18T14:10:00+09:00",
-                    requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime extractedAt
+                    requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime extractedAt,
+            @Schema(nullable = true, description = "카드 추출에 사용한 LLM 모델. 추출 전·원문 확인 필요·기존 기록은 null",
+                    example = "claude-haiku-5-5", requiredMode = Schema.RequiredMode.REQUIRED) String model,
+            @Schema(description = "텍스트를 읽어 AI 추출에 넣은 첨부 파일 이름 목록",
+                    requiredMode = Schema.RequiredMode.REQUIRED) List<String> readAttachments
+    ) {
+    }
+
+    public record PastRound(
+            @Schema(example = "812", requiredMode = Schema.RequiredMode.REQUIRED) Long noticeId,
+            @Schema(description = "제목. 앞의 부서 대괄호와 끝의 중국어 번역은 지운 값",
+                    example = "2026학년도 여름 계절학기 수강신청 안내",
+                    requiredMode = Schema.RequiredMode.REQUIRED) String title,
+            @Schema(description = "게시일(YYYY-MM-DD)", example = "2026-05-26",
+                    requiredMode = Schema.RequiredMode.REQUIRED) String postedAt
     ) {
     }
 

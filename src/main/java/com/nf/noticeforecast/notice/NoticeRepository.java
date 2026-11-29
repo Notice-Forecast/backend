@@ -137,4 +137,13 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
               and (n.bodyHash is not null or n.extractionStatus <> 'PENDING')
             """)
     long countVisiblePostedSince(java.util.Collection<Long> sourceIds, Instant since);
+
+    /** extraction_model 열 도입 전 기존 카드(모두 Haiku 5.5로 추출)의 모델명을 한 번 채운다(11/29 결정). */
+    @Modifying
+    @Transactional
+    @Query("""
+            update Notice n set n.extractionModel = :model
+            where n.extractionStatus = 'DONE' and n.card is not null and n.extractionModel is null
+            """)
+    int backfillExtractionModel(String model);
 }
