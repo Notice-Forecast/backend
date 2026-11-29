@@ -12,6 +12,8 @@ public interface PushLogRepository extends JpaRepository<PushLog, Long> {
     boolean existsByDeviceIdAndTypeAndNoticeIdAndSeriesIdAndRevision(String deviceId, String type, long noticeId,
                                                                      long seriesId, int revision);
 
+    boolean existsByDeviceIdAndTypeAndNoticeId(String deviceId, String type, long noticeId);
+
     List<PushLog> findAllByDeviceIdAndSimulatedFalseAndSentAtGreaterThanEqualOrderBySentAtDescIdDesc(
             String deviceId, Instant since);
 

@@ -6,6 +6,9 @@ import com.nf.noticeforecast.device.PushSubscription;
 import com.nf.noticeforecast.device.PushSubscriptionRepository;
 import com.nf.noticeforecast.extract.card.Card;
 import com.nf.noticeforecast.extract.card.ScheduleItem;
+import com.nf.noticeforecast.forecast.FollowNotify;
+import com.nf.noticeforecast.forecast.SeriesFollow;
+import com.nf.noticeforecast.forecast.SeriesFollowRepository;
 import com.nf.noticeforecast.global.time.KoreanTime;
 import com.nf.noticeforecast.notice.CardDiff;
 import com.nf.noticeforecast.notice.DepartmentNames;
@@ -18,6 +21,7 @@ import com.nf.noticeforecast.notice.NoticeSource;
 import com.nf.noticeforecast.notice.NoticeSourceRepository;
 import com.nf.noticeforecast.notice.NoticeStatus;
 import com.nf.noticeforecast.notice.NoticeStatusRepository;
+import com.nf.noticeforecast.notice.NoticeTitleRow;
 import com.nf.noticeforecast.notice.SourceKind;
 import java.time.Clock;
 import java.time.Duration;
@@ -58,6 +62,8 @@ public class NoticeAlerts {
     private final PushDispatcher dispatcher;
     private final DeviceRepository deviceRepository;
     private final PushSubscriptionRepository subscriptionRepository;
+    private final PushLogRepository pushLogRepository;
+    private final SeriesFollowRepository seriesFollowRepository;
     private final NoticeRepository noticeRepository;
     private final NoticeSourceRepository sourceRepository;
     private final NoticeStatusRepository statusRepository;
@@ -97,12 +103,50 @@ public class NoticeAlerts {
         for (Device device : subscribedDevices()) {
             if (device.hasMatchFilter() && !withStatus.contains(device.getId()) && seesSource(device, source)
                     && ServerEligibility.notExcluded(notice.getCard(), device)
+                    && !pushLogRepository.existsByDeviceIdAndTypeAndNoticeId(device.getId(),
+                            PushType.SERIES_POSTED.name(), notice.getId())
                     && dispatcher.dispatch(device, payload, null, 0) == PushDispatcher.Delivery.SENT) {
                 sent++;
             }
         }
         if (sent > 0) {
             log.info("new notice alert {} sent to {} devices", notice.getId(), sent);
+        }
+    }
+
+    /**
+     * 예보 계열에 새 공지가 연결됐을 때 notify=IMMEDIATE 구독 기기에 보낸다(CLAUDE.md 9.2~9.3, 16.5).
+     * 게시 48시간 이내 공지만 대상이며, 자격 여부와 무관하게 보낸다. 같은 공지로 NEW_NOTICE를 이미 받았으면 건너뛴다.
+     */
+    public void sendSeriesPosted(NoticeTitleRow row, Long seriesId) {
+        if (row == null || seriesId == null) {
+            return;
+        }
+        Instant now = clock.instant();
+        if (row.postedAt().isBefore(now.minus(NEW_NOTICE_WINDOW))) {
+            return;
+        }
+        List<SeriesFollow> followers = seriesFollowRepository.findAllBySeriesIdAndNotify(
+                seriesId, FollowNotify.IMMEDIATE.name());
+        if (followers.isEmpty()) {
+            return;
+        }
+        List<String> deviceIds = followers.stream().map(SeriesFollow::getDeviceId).distinct().toList();
+        PushPayload payload = PushPayload.forNotice(
+                PushType.SERIES_POSTED,
+                "기다리던 공지가 올라왔어요",
+                DisplayTitles.clean(row.title(), row.department()),
+                row.id());
+        int sent = 0;
+        for (Device device : deviceRepository.findAllById(deviceIds)) {
+            if (!pushLogRepository.existsByDeviceIdAndTypeAndNoticeId(device.getId(),
+                    PushType.NEW_NOTICE.name(), row.id())
+                    && dispatcher.dispatch(device, payload, seriesId, 0) == PushDispatcher.Delivery.SENT) {
+                sent++;
+            }
+        }
+        if (sent > 0) {
+            log.info("series posted alert (series={}, notice={}) sent to {} devices", seriesId, row.id(), sent);
         }
     }
 

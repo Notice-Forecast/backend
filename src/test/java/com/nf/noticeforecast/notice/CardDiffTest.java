@@ -103,4 +103,23 @@ class CardDiffTest {
         assertThat(notice.getRevision()).isEqualTo(2);
         assertThat(notice.getChangeSummary()).isEqualTo("신청 마감이 11/16 18:00에서 11/18 18:00로 바뀌었어요.");
     }
+
+    @Test
+    void 직전_회차_비교는_마감_차이를_빼고_자격_조건과_서류만_비교한다() {
+        Card prev = card(
+                List.of(end("2026-05-30T17:00:00+09:00"),
+                        new ScheduleItem("APPLY_START", "신청 시작", "2026-05-20", true, "NOTICE")),
+                List.of(ENROLLED, GPA),
+                List.of(new CardDocument("증명서", "CERTIFICATE", null)));
+        Card curr = card(
+                List.of(end("2026-11-21T18:00:00+09:00"),
+                        new ScheduleItem("APPLY_START", "신청 시작", "2026-11-10", true, "NOTICE")),
+                List.of(ENROLLED, condition("GPA", "GTE", List.of("3.5"), "평점 3.5 이상")),
+                List.of(new CardDocument("증명서", "CERTIFICATE", null)));
+
+        List<CardChange> diffs = CardDiff.diffForPreviousRound(prev, curr);
+
+        assertThat(diffs).extracting(CardChange::field).containsExactly(CardDiff.CONDITIONS);
+        assertThat(CardDiff.scheduleDateValue(prev, "APPLY_END")).isEqualTo("2026-05-30");
+    }
 }

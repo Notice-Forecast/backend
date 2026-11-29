@@ -18,6 +18,10 @@ import com.nf.noticeforecast.device.PushSubscriptionRepository;
 import com.nf.noticeforecast.extract.card.Card;
 import com.nf.noticeforecast.extract.card.CardCondition;
 import com.nf.noticeforecast.extract.card.ScheduleItem;
+import com.nf.noticeforecast.forecast.FollowNotify;
+import com.nf.noticeforecast.forecast.FollowSource;
+import com.nf.noticeforecast.forecast.SeriesFollow;
+import com.nf.noticeforecast.forecast.SeriesFollowRepository;
 import com.nf.noticeforecast.notice.ExtractionStatus;
 import com.nf.noticeforecast.notice.Notice;
 import com.nf.noticeforecast.notice.NoticeAlertRow;
@@ -25,6 +29,7 @@ import com.nf.noticeforecast.notice.NoticeRepository;
 import com.nf.noticeforecast.notice.NoticeSource;
 import com.nf.noticeforecast.notice.NoticeSourceRepository;
 import com.nf.noticeforecast.notice.NoticeStatusRepository;
+import com.nf.noticeforecast.notice.NoticeTitleRow;
 import com.nf.noticeforecast.notice.SourceKind;
 import java.time.Clock;
 import java.time.Instant;
@@ -86,7 +91,8 @@ class NoticeAlertsTest {
         PushSubscriptionRepository subscriptions = mock(PushSubscriptionRepository.class);
         NoticeSourceRepository sources = mock(NoticeSourceRepository.class);
         NoticeStatusRepository statuses = mock(NoticeStatusRepository.class);
-        NoticeAlerts alerts = new NoticeAlerts(dispatcher, devices, subscriptions, mock(NoticeRepository.class), sources,
+        NoticeAlerts alerts = new NoticeAlerts(dispatcher, devices, subscriptions, mock(PushLogRepository.class),
+                mock(SeriesFollowRepository.class), mock(NoticeRepository.class), sources,
                 statuses, Clock.fixed(NOW, ZoneOffset.UTC));
 
         Device match = Device.register("AAAA-AAAA", NOW);
@@ -123,7 +129,8 @@ class NoticeAlertsTest {
         PushSubscriptionRepository subscriptions = mock(PushSubscriptionRepository.class);
         NoticeSourceRepository sources = mock(NoticeSourceRepository.class);
         NoticeStatusRepository statuses = mock(NoticeStatusRepository.class);
-        NoticeAlerts alerts = new NoticeAlerts(dispatcher, devices, subscriptions, mock(NoticeRepository.class), sources,
+        NoticeAlerts alerts = new NoticeAlerts(dispatcher, devices, subscriptions, mock(PushLogRepository.class),
+                mock(SeriesFollowRepository.class), mock(NoticeRepository.class), sources,
                 statuses, Clock.fixed(NOW, ZoneOffset.UTC));
 
         Device match = Device.register("AAAA-AAAA", NOW);
@@ -156,7 +163,8 @@ class NoticeAlertsTest {
         DeviceRepository devices = mock(DeviceRepository.class);
         NoticeRepository notices = mock(NoticeRepository.class);
         NoticeStatusRepository statuses = mock(NoticeStatusRepository.class);
-        NoticeAlerts alerts = new NoticeAlerts(dispatcher, devices, mock(PushSubscriptionRepository.class), notices,
+        NoticeAlerts alerts = new NoticeAlerts(dispatcher, devices, mock(PushSubscriptionRepository.class),
+                mock(PushLogRepository.class), mock(SeriesFollowRepository.class), notices,
                 mock(NoticeSourceRepository.class), statuses, Clock.fixed(NOW, ZoneOffset.UTC));
 
         Device device = Device.register("AAAA-AAAA", NOW);
@@ -173,5 +181,45 @@ class NoticeAlertsTest {
         alerts.sendPrepStarts();
 
         verify(dispatcher, org.mockito.Mockito.times(2)).dispatch(eq(device), any(), isNull(), eq(0));
+    }
+
+    @Test
+    void 예보_계열_게시_알림은_IMMEDIATE_구독자에게_보내고_새_공지_알림과_겹치면_건너뛴다() {
+        PushDispatcher dispatcher = mock(PushDispatcher.class);
+        DeviceRepository devices = mock(DeviceRepository.class);
+        PushLogRepository pushLogs = mock(PushLogRepository.class);
+        SeriesFollowRepository follows = mock(SeriesFollowRepository.class);
+        NoticeAlerts alerts = new NoticeAlerts(dispatcher, devices, mock(PushSubscriptionRepository.class),
+                pushLogs, follows, mock(NoticeRepository.class), mock(NoticeSourceRepository.class),
+                mock(NoticeStatusRepository.class), Clock.fixed(NOW, ZoneOffset.UTC));
+
+        Device fresh = Device.register("AAAA-AAAA", NOW);
+        ReflectionTestUtils.setField(fresh, "id", "d1");
+        Device alreadyNotified = Device.register("BBBB-BBBB", NOW);
+        ReflectionTestUtils.setField(alreadyNotified, "id", "d2");
+        when(follows.findAllBySeriesIdAndNotify(11L, "IMMEDIATE")).thenReturn(List.of(
+                SeriesFollow.of("d1", 11L, FollowNotify.IMMEDIATE, FollowSource.MANUAL, NOW),
+                SeriesFollow.of("d2", 11L, FollowNotify.IMMEDIATE, FollowSource.RECOMMENDED, NOW)));
+        when(devices.findAllById(List.of("d1", "d2"))).thenReturn(List.of(fresh, alreadyNotified));
+        when(pushLogs.existsByDeviceIdAndTypeAndNoticeId("d1", "NEW_NOTICE", 50L)).thenReturn(false);
+        when(pushLogs.existsByDeviceIdAndTypeAndNoticeId("d2", "NEW_NOTICE", 50L)).thenReturn(true);
+        when(dispatcher.dispatch(any(), any(), any(), anyInt())).thenReturn(PushDispatcher.Delivery.SENT);
+
+        NoticeTitleRow row = new NoticeTitleRow(50L, 11L, "[학사지원팀] 2026-2 복수전공 변경 신청", "학사지원팀",
+                "ACADEMIC", NOW.minusSeconds(3_600));
+        alerts.sendSeriesPosted(row, 11L);
+
+        var payloadCaptor = org.mockito.ArgumentCaptor.forClass(PushPayload.class);
+        verify(dispatcher).dispatch(eq(fresh), payloadCaptor.capture(), eq(11L), eq(0));
+        assertThat(payloadCaptor.getValue().type()).isEqualTo(PushType.SERIES_POSTED);
+        assertThat(payloadCaptor.getValue().title()).isEqualTo("기다리던 공지가 올라왔어요");
+        assertThat(payloadCaptor.getValue().body()).isEqualTo("2026-2 복수전공 변경 신청");
+        verify(dispatcher, never()).dispatch(eq(alreadyNotified), any(), any(), anyInt());
+
+        // 48시간 지난 과거 공지 연결은 보내지 않는다.
+        NoticeTitleRow oldRow = new NoticeTitleRow(51L, 11L, "2025-1 복수전공 변경 신청", "학사지원팀",
+                "ACADEMIC", NOW.minusSeconds(3_600 * 49));
+        alerts.sendSeriesPosted(oldRow, 11L);
+        verify(dispatcher, org.mockito.Mockito.times(1)).dispatch(any(), any(), any(), anyInt());
     }
 }
