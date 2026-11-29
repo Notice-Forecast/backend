@@ -39,8 +39,9 @@ public final class ForecastCalculator {
     public record Round(String term, LocalDate postedAt, Long noticeId, long offsetDays) {
     }
 
-    public record Prediction(LocalDate expectedFrom, LocalDate expectedTo, ForecastConfidence confidence,
-                             String reason, List<Round> past, double meanOffsetDays, double stdDevDays) {
+    public record Prediction(LocalDate expectedFrom, LocalDate expectedTo, LocalDate semesterEnd,
+                             ForecastConfidence confidence, String reason, List<Round> past,
+                             double meanOffsetDays, double stdDevDays) {
     }
 
     /**
@@ -74,6 +75,7 @@ public final class ForecastCalculator {
         List<TermCalendar> candidates = withEstimatedNextTerms(sortedTerms);
         LocalDate expectedFrom = null;
         LocalDate expectedTo = null;
+        LocalDate semesterEnd = null;
         for (TermCalendar term : candidates) {
             if (postedTerms.contains(term.getTerm())) {
                 continue;
@@ -91,6 +93,7 @@ public final class ForecastCalculator {
             if (!to.isBefore(today)) {
                 expectedFrom = from;
                 expectedTo = to;
+                semesterEnd = term.getEndDate();
                 break;
             }
         }
@@ -100,7 +103,7 @@ public final class ForecastCalculator {
                 : (stats.stdDev() <= MAX_HALF_WIDTH ? ForecastConfidence.HIGH : ForecastConfidence.MEDIUM);
         List<Round> latestFirst = new ArrayList<>(rounds);
         latestFirst.sort(Comparator.comparing(Round::postedAt).reversed().thenComparing(Round::noticeId, Comparator.reverseOrder()));
-        return new Prediction(expectedFrom, expectedTo, confidence, reasonText(anchor, count, stats.roundedMean()),
+        return new Prediction(expectedFrom, expectedTo, semesterEnd, confidence, reasonText(anchor, count, stats.roundedMean()),
                 latestFirst, stats.mean(), stats.stdDev());
     }
 
@@ -334,6 +337,6 @@ public final class ForecastCalculator {
     }
 
     private static Prediction empty() {
-        return new Prediction(null, null, ForecastConfidence.LOW, "예측할 과거 회차가 부족해요.", List.of(), 0, 0);
+        return new Prediction(null, null, null, ForecastConfidence.LOW, "예측할 과거 회차가 부족해요.", List.of(), 0, 0);
     }
 }
