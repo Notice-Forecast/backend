@@ -3,6 +3,7 @@ package com.nf.noticeforecast.global.error;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
@@ -50,6 +51,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleUnreadableBody(HttpMessageNotReadableException ex) {
         return respond(ErrorCode.VALIDATION_FAILED, UnreadableBodyFields.from(ex));
+    }
+
+    /** 쿼리 문자열이 UTF-8로 인코딩되지 않아 Tomcat이 읽지 못한 경우(예: 인코딩하지 않은 한글 검색어). */
+    @ExceptionHandler(InvalidParameterException.class)
+    public ResponseEntity<ErrorResponse> handleUndecodableParameter(InvalidParameterException ex) {
+        return respond(ErrorCode.VALIDATION_FAILED, Map.of());
     }
 
     @ExceptionHandler(HandlerMethodValidationException.class)

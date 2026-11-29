@@ -21,6 +21,7 @@ public record ForecastDetailResponse(
         @Schema(description = "내 구독 상태. 구독 전이거나 X-Device-Id가 없으면 null", nullable = true,
                 requiredMode = Schema.RequiredMode.REQUIRED) FollowInfo follow
 ) {
+    @Schema(name = "ForecastPastRound")
     public record PastRound(
             @Schema(example = "2026-1", requiredMode = Schema.RequiredMode.REQUIRED) String term,
             @Schema(example = "2026-05-26", requiredMode = Schema.RequiredMode.REQUIRED) LocalDate postedAt,
