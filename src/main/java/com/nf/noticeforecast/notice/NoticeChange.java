@@ -40,15 +40,24 @@ public class NoticeChange {
     private String afterValue;
 
     @Column(nullable = false)
+    private boolean simulated;
+
+    @Column(nullable = false)
     private Instant changedAt;
 
     public static NoticeChange of(Long noticeId, int revision, CardDiff.CardChange change, Instant changedAt) {
+        return of(noticeId, revision, change, false, changedAt);
+    }
+
+    public static NoticeChange of(Long noticeId, int revision, CardDiff.CardChange change, boolean simulated,
+                                  Instant changedAt) {
         NoticeChange row = new NoticeChange();
         row.noticeId = noticeId;
         row.revision = revision;
         row.field = change.field();
         row.beforeValue = truncate(change.before());
         row.afterValue = truncate(change.after());
+        row.simulated = simulated;
         row.changedAt = changedAt;
         return row;
     }

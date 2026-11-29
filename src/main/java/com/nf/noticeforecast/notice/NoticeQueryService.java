@@ -142,7 +142,7 @@ public class NoticeQueryService {
                 notice.getDepartment(), sourceName,
                 notice.getCategory(), KoreanTime.from(notice.getPostedAt()), notice.getSourceUrl(),
                 deadlineText(notice), notice.getAttachments() == null ? List.of() : notice.getAttachments(),
-                notice.getRevision(), KoreanTime.from(notice.getUpdatedAt()), false,
+                notice.getRevision(), KoreanTime.from(notice.getUpdatedAt()), notice.isSimulated(),
                 new NoticeDetailResponse.Extraction(notice.getExtractionStatus(), notice.getExtractionReason(),
                         KoreanTime.from(notice.getExtractedAt()), notice.getExtractionModel(),
                         readAttachmentsOf(notice)),

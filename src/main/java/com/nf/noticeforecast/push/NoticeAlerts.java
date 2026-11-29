@@ -106,11 +106,11 @@ public class NoticeAlerts {
         }
     }
 
-    void sendChanged(Notice notice) {
+    public void sendChanged(Notice notice) {
         String body = notice.getChangeSummary() == null ? "변경 내역을 확인해 주세요." : notice.getChangeSummary();
         PushPayload payload = PushPayload.forNotice(PushType.NOTICE_CHANGED, "공지가 바뀌었어요", body, notice.getId());
         for (Device device : plannedDevices(notice.getId())) {
-            dispatcher.dispatch(device, payload, null, notice.getRevision());
+            dispatcher.dispatch(device, payload, null, notice.getRevision(), notice.isSimulated());
         }
     }
 

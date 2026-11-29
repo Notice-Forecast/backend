@@ -112,6 +112,23 @@ public class Notice {
     /** 목록(openOnly)에서 닫히는 시각. null이면 계속 열림(CLAUDE.md 16.2) */
     private Instant closesAt;
 
+    /** 시연용 가상 변경이 적용된 상태면 true(CLAUDE.md 9.4). 되돌리거나 원문이 바뀌어 재추출되면 false로 돌아간다. */
+    @Column(nullable = false)
+    private boolean simulated;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    private Card originalCard;
+
+    @Column(length = 500)
+    private String originalChangeSummary;
+
+    private Instant originalDeadlineAt;
+
+    @Column(nullable = false)
+    private boolean originalDeadlineAllDay;
+
+    private Integer originalRevision;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -190,8 +207,13 @@ public class Notice {
 
     public List<CardDiff.CardChange> applyCard(Card card, Instant deadlineAt, boolean deadlineAllDay,
                                                String extractionModel, Instant now) {
-        List<CardDiff.CardChange> changes = CardDiff.diff(this.card, card);
-        if (this.card == null || !changes.isEmpty()) {
+        Card baseCard = originalCardOrCurrent();
+        if (this.simulated) {
+            this.revision = originalRevisionOrCurrent();
+            this.changeSummary = this.originalChangeSummary;
+        }
+        List<CardDiff.CardChange> changes = CardDiff.diff(baseCard, card);
+        if (baseCard == null || !changes.isEmpty()) {
             this.revision++;
         }
         if (!changes.isEmpty()) {
@@ -205,6 +227,7 @@ public class Notice {
         this.extractionModel = extractionModel;
         this.extractedAt = now;
         this.updatedAt = now;
+        clearSimulation();
         reclassify();
         return changes;
     }
@@ -219,6 +242,10 @@ public class Notice {
 
     public void replaceCard(Card card, Instant deadlineAt, boolean deadlineAllDay,
                             String extractionModel, Instant now) {
+        if (this.simulated) {
+            this.revision = originalRevisionOrCurrent();
+            this.changeSummary = this.originalChangeSummary;
+        }
         this.card = card;
         this.deadlineAt = deadlineAt;
         this.deadlineAllDay = deadlineAt != null && deadlineAllDay;
@@ -227,7 +254,78 @@ public class Notice {
         this.extractionModel = extractionModel;
         this.extractedAt = now;
         this.updatedAt = now;
+        clearSimulation();
         reclassify();
+    }
+
+    /**
+     * 시연용 가상 변경을 적용한다(CLAUDE.md 9.4). 처음 적용할 때 원래 카드·마감·요약·revision을 저장해 두고,
+     * 실제 변경과 같게 revision·changeSummary를 갱신한다.
+     */
+    public List<CardDiff.CardChange> applySimulatedCard(Card simulatedCard, Instant deadlineAt, boolean deadlineAllDay,
+                                                        Instant now) {
+        if (!this.simulated) {
+            this.originalCard = this.card;
+            this.originalChangeSummary = this.changeSummary;
+            this.originalDeadlineAt = this.deadlineAt;
+            this.originalDeadlineAllDay = this.deadlineAllDay;
+            this.originalRevision = this.revision;
+        }
+        List<CardDiff.CardChange> changes = CardDiff.diff(this.card, simulatedCard);
+        if (!changes.isEmpty()) {
+            this.revision++;
+            this.changeSummary = ChangeSummaries.of(changes);
+        }
+        this.card = simulatedCard;
+        this.deadlineAt = deadlineAt;
+        this.deadlineAllDay = deadlineAt != null && deadlineAllDay;
+        this.simulated = true;
+        this.updatedAt = now;
+        reclassify();
+        return changes;
+    }
+
+    /** 시연용 가상 변경을 되돌린다(CLAUDE.md 9.4). 가상 변경 상태가 아니면 아무것도 하지 않고 false를 돌려준다. */
+    public boolean revertSimulation(Instant now) {
+        if (!this.simulated) {
+            return false;
+        }
+        this.card = this.originalCard;
+        this.changeSummary = this.originalChangeSummary;
+        this.deadlineAt = this.originalDeadlineAt;
+        this.deadlineAllDay = this.originalDeadlineAllDay;
+        if (this.originalRevision != null) {
+            this.revision = this.originalRevision;
+        }
+        clearSimulation();
+        this.updatedAt = now;
+        reclassify();
+        return true;
+    }
+
+    public Card originalCardOrCurrent() {
+        return this.simulated && this.originalCard != null ? this.originalCard : this.card;
+    }
+
+    public Instant originalDeadlineAtOrCurrent() {
+        return this.simulated ? this.originalDeadlineAt : this.deadlineAt;
+    }
+
+    public boolean originalDeadlineAllDayOrCurrent() {
+        return this.simulated ? this.originalDeadlineAllDay : this.deadlineAllDay;
+    }
+
+    public int originalRevisionOrCurrent() {
+        return this.simulated && this.originalRevision != null ? this.originalRevision : this.revision;
+    }
+
+    private void clearSimulation() {
+        this.simulated = false;
+        this.originalCard = null;
+        this.originalChangeSummary = null;
+        this.originalDeadlineAt = null;
+        this.originalDeadlineAllDay = false;
+        this.originalRevision = null;
     }
 
     /**
@@ -247,6 +345,7 @@ public class Notice {
         this.extractionModel = null;
         this.extractedAt = now;
         this.updatedAt = now;
+        clearSimulation();
         reclassify();
     }
 

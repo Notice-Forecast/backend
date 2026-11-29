@@ -289,10 +289,14 @@ public class ExtractionService {
                             return null;
                         }
                         CardExtractor.Deadline deadline = e.deadline();
+                        boolean wasSimulated = fresh.isSimulated();
                         if (upgrade) {
                             fresh.replaceCard(e.card(), deadline == null ? null : deadline.at(),
                                     deadline != null && deadline.allDay(), e.model(), now);
                             noticeRepository.save(fresh);
+                            if (wasSimulated) {
+                                noticeChangeRepository.deleteAllByNoticeIdAndSimulatedTrue(noticeId);
+                            }
                             return null;
                         }
                         List<CardDiff.CardChange> changes = fresh.applyCard(
@@ -302,6 +306,9 @@ public class ExtractionService {
                                 e.model(),
                                 now);
                         noticeRepository.save(fresh);
+                        if (wasSimulated) {
+                            noticeChangeRepository.deleteAllByNoticeIdAndSimulatedTrue(noticeId);
+                        }
                         if (!changes.isEmpty()) {
                             noticeChangeRepository.saveAll(changes.stream()
                                     .map(change -> NoticeChange.of(fresh.getId(), fresh.getRevision(), change, now))

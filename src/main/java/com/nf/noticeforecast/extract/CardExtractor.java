@@ -142,7 +142,7 @@ public class CardExtractor {
                 : ExtractionReason.ATTACHMENT_UNREADABLE;
     }
 
-    static Deadline deadlineOf(Card card) {
+    public static Deadline deadlineOf(Card card) {
         return card.schedule().stream()
                 .filter(item -> "APPLY_END".equals(item.type()))
                 .findFirst()

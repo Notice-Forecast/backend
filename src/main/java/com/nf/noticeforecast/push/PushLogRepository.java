@@ -19,4 +19,9 @@ public interface PushLogRepository extends JpaRepository<PushLog, Long> {
     @Modifying
     @Query("delete from PushLog p where p.deviceId = :deviceId")
     void deleteAllByDeviceId(String deviceId);
+
+    @Transactional
+    @Modifying
+    @Query("delete from PushLog p where p.noticeId = :noticeId and p.simulated = true")
+    void deleteAllByNoticeIdAndSimulatedTrue(long noticeId);
 }
