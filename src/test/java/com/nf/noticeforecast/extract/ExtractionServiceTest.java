@@ -116,6 +116,55 @@ class ExtractionServiceTest {
     }
 
     @Test
+    void noticeIds와_all_모드_후보_조회와_잘못된_요청_400을_검사한다() {
+        ExtractionService service = service();
+        Instant now = Instant.parse("2026-11-29T10:00:00Z");
+        Instant cutoff = Instant.parse("2026-11-29T09:00:00Z");
+
+        when(noticeRepository.findReExtractIdsByIds(List.of(14L, 53L), cutoff)).thenReturn(List.of(53L, 14L));
+        assertThat(service.selectReExtractIds(
+                new com.nf.noticeforecast.internal.dto.BulkReExtractRequest(List.of(14L, 53L), null, null),
+                now, cutoff)).containsExactly(53L, 14L);
+
+        when(noticeRepository.findAllCardIdsPostedSince(any(), eq(cutoff))).thenReturn(List.of(100L, 99L));
+        assertThat(service.selectReExtractIds(
+                new com.nf.noticeforecast.internal.dto.BulkReExtractRequest(null, true, null),
+                now, cutoff)).containsExactly(100L, 99L);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ExtractionService.validateRequest(
+                new com.nf.noticeforecast.internal.dto.BulkReExtractRequest(List.of(1L), true, null)))
+                .isInstanceOf(com.nf.noticeforecast.global.error.InvalidFieldException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ExtractionService.validateRequest(
+                new com.nf.noticeforecast.internal.dto.BulkReExtractRequest(List.of(), null, null)))
+                .isInstanceOf(com.nf.noticeforecast.global.error.InvalidFieldException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ExtractionService.validateRequest(
+                new com.nf.noticeforecast.internal.dto.BulkReExtractRequest(null, false, null)))
+                .isInstanceOf(com.nf.noticeforecast.global.error.InvalidFieldException.class);
+    }
+
+    @Test
+    void 재추출_중_cutoff_이후에_이미_추출된_공지는_건너뛴다() {
+        Instant cutoff = Instant.parse("2026-11-29T01:00:00Z");
+        Notice alreadyDone = pendingNotice(1L, "h1");
+        alreadyDone.applyCard(sampleCard(), null, false, Instant.parse("2026-11-29T01:05:00Z"));
+        Notice needsUpgrade = pendingNotice(2L, "h2");
+        needsUpgrade.applyCard(sampleCard(), null, false, Instant.parse("2026-11-28T01:00:00Z"));
+
+        Card upgraded = new Card("요약", true, List.of(), List.of(), List.of(), null, "INFO", "GENERAL", null);
+        when(noticeRepository.findById(1L)).thenReturn(Optional.of(alreadyDone));
+        when(noticeRepository.findById(2L)).thenReturn(Optional.of(needsUpgrade));
+        when(extractor.extract(any(), any())).thenReturn(new CardExtractor.Extracted(upgraded, null, "haiku", 1));
+
+        ExtractionService.BatchReport report = service().runBatch(
+                "re-extraction", () -> List.of(1L, 2L), true, true, cutoff);
+
+        assertThat(report.extracted()).isEqualTo(1);
+        assertThat(alreadyDone.getCard().kind()).isNull();
+        assertThat(needsUpgrade.getCard().kind()).isEqualTo("INFO");
+        verify(extractor, org.mockito.Mockito.times(1)).extract(any(), any());
+    }
+
+    @Test
     void 대상이_없으면_시작하지_않고_잠금을_풀어_둔다() {
         ExtractionService service = service();
         when(noticeRepository.findCardRowsPostedSince(any())).thenReturn(List.of());

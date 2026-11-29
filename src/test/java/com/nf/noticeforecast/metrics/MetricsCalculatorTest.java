@@ -89,6 +89,25 @@ class MetricsCalculatorTest {
     }
 
     @Test
+    void reviewOlderThanReExtractedCardIsIgnoredEvenWithSameRevision() {
+        EvalLabel label = new EvalLabel("가톨릭대학교", 1L, "A", "BASIC", null, "x", null, null, null);
+        Instant reExtractedAt = Instant.parse("2026-12-01T02:00:00Z");
+        Instant oldReviewAt = Instant.parse("2026-11-29T06:00:00Z");
+        Instant freshReviewAt = Instant.parse("2026-12-01T02:05:00Z");
+
+        List<MetricsCalculator.Sample> samples = List.of(
+                new MetricsCalculator.Sample(label, ExtractionStatus.DONE, card(true), null, false, 1, reExtractedAt));
+
+        MetricsReport stale = MetricsCalculator.compute("model", samples, PERSONAS,
+                Map.of(1L, new MetricsCalculator.Review(true, null, 1, oldReviewAt)), List.of());
+        assertThat(stale.extraction().target()).isNull();
+
+        MetricsReport fresh = MetricsCalculator.compute("model", samples, PERSONAS,
+                Map.of(1L, new MetricsCalculator.Review(true, null, 1, freshReviewAt)), List.of());
+        assertThat(fresh.extraction().target()).isEqualTo(new MetricsReport.Score(1, 1, 1.0));
+    }
+
+    @Test
     void hiddenWhileEligibleCountsServiceHidingEligiblePairs() {
         EvalLabel label = new EvalLabel("가톨릭대학교", 1L, "A", "FULL", null, "x", List.of(), List.of(),
                 Map.of("P1", "ELIGIBLE"));

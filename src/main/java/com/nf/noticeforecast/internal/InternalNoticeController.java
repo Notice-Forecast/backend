@@ -2,6 +2,8 @@ package com.nf.noticeforecast.internal;
 
 import com.nf.noticeforecast.config.OpenApiConfig;
 import com.nf.noticeforecast.extract.ExtractionService;
+import com.nf.noticeforecast.global.time.KoreanTime;
+import com.nf.noticeforecast.internal.dto.BulkReExtractRequest;
 import com.nf.noticeforecast.internal.dto.ReExtractResponse;
 import com.nf.noticeforecast.internal.dto.ReExtractStartResponse;
 import com.nf.noticeforecast.internal.dto.SimulateChangeRequest;
@@ -28,19 +30,17 @@ public class InternalNoticeController {
     private final ExtractionService extractionService;
     private final SimulateChangeService simulateChangeService;
 
-    @Operation(summary = "예전 형식 카드 일괄 재추출",
-            description = "추출 범위(이번 학기 개시일 45일 전부터) 안에서 kind가 없는 11/29 전 형식 카드를 새 프롬프트로 다시 추출한다. "
-                    + "백그라운드로 돌고 바로 202를 돌려준다. 다시 만든 카드로 알림은 보내지 않는다. 잔액 부족 등으로 멈추면 다시 부르면 남은 공지부터 이어서 한다. "
-                    + "진행과 결과는 서버 로그 're-extraction'에서 본다.",
+    @Operation(summary = "프롬프트 보정·예전 형식 카드 일괄 재추출",
+            description = "본문 없이 호출하면 추출 범위(이번 학기 개시일 45일 전부터) 안의 kind 없는 예전 카드만 재추출한다. "
+                    + "{ \"noticeIds\": [14, 53] }는 지정한 공지 중 본문이 있는 공지만, { \"all\": true }는 추출 범위 안의 카드 있는 공지 전부를 재추출한다. "
+                    + "백그라운드로 돌고 바로 202를 돌려주며 알림·revision·변경 기록을 건드리지 않는다. 중단 후 응답의 startedAt을 extractedBefore에 넣어 다시 부르면 이미 끝낸 공지를 건너뛴다.",
             security = @SecurityRequirement(name = OpenApiConfig.ADMIN_KEY))
     @PostMapping("/re-extract")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public ReExtractStartResponse reExtractOutdated() {
-        Integer candidates = extractionService.startReExtractOutdated();
-        if (candidates == null) {
-            return new ReExtractStartResponse(false, true, 0);
-        }
-        return new ReExtractStartResponse(candidates > 0, candidates > 0, candidates);
+    public ReExtractStartResponse reExtractOutdated(@RequestBody(required = false) BulkReExtractRequest request) {
+        ExtractionService.ReExtractStart result = extractionService.startReExtract(request);
+        return new ReExtractStartResponse(result.started(), result.running(), result.candidates(),
+                result.startedAt() == null ? null : KoreanTime.from(result.startedAt()));
     }
 
     @Operation(summary = "공지 하나 재추출", description = "상태와 관계없이 본문으로 AI 추출을 다시 하고 결과를 저장한다. 끝날 때까지 기다린다.",
