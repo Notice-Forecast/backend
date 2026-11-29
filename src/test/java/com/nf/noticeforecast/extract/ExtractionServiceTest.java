@@ -66,6 +66,62 @@ class ExtractionServiceTest {
         return new Card("요약", true, List.of(), List.of(), List.of(), null);
     }
 
+    private static Notice doneNotice(long id) {
+        Notice notice = pendingNotice(id, "h" + id);
+        notice.applyCard(sampleCard(), null, false, Instant.parse("2026-11-27T01:00:00Z"));
+        return notice;
+    }
+
+    @Test
+    void 일괄_재추출_대상은_kind가_없는_예전_카드만이다() {
+        Card upgraded = new Card("요약", true, List.of(), List.of(), List.of(), null, "INFO", "GENERAL", null);
+        when(noticeRepository.findCardRowsPostedSince(any())).thenReturn(List.of(
+                new com.nf.noticeforecast.notice.NoticeCardRow(1L, 1L, sampleCard()),
+                new com.nf.noticeforecast.notice.NoticeCardRow(2L, 1L, upgraded)));
+
+        assertThat(service().outdatedCardIds(Instant.parse("2026-11-29T00:00:00Z"))).containsExactly(1L);
+    }
+
+    @Test
+    void 일괄_재추출은_알림과_변경_기록_없이_카드만_바꾼다() {
+        Notice done = doneNotice(1L);
+        int revisionBefore = done.getRevision();
+        Card upgraded = new Card("요약", true,
+                List.of(new com.nf.noticeforecast.extract.card.CardCondition("GRADE", "IN", List.of("4"), "근거", "본문")),
+                List.of(), List.of(), null, "INFO", "GENERAL", null);
+        when(noticeRepository.findById(1L)).thenReturn(Optional.of(done));
+        when(extractor.extract(any(), any())).thenReturn(new CardExtractor.Extracted(upgraded, null, "haiku", 1));
+
+        ExtractionService.BatchReport report = service().runBatch("re-extraction", () -> List.of(1L), true, true);
+
+        assertThat(report.extracted()).isEqualTo(1);
+        assertThat(done.getCard().kind()).isEqualTo("INFO");
+        assertThat(done.getKind()).isEqualTo("INFO");
+        assertThat(done.getRevision()).isEqualTo(revisionBefore);
+        assertThat(done.getChangeSummary()).isNull();
+        verify(noticeChangeRepository, never()).saveAll(any());
+        verify(noticeAlerts, never()).onCardSaved(any(), any());
+    }
+
+    @Test
+    void 다른_추출이_돌고_있으면_일괄_재추출을_시작하지_않는다() {
+        ExtractionService service = service();
+        ReflectionTestUtils.setField(service, "batchRunning", new java.util.concurrent.atomic.AtomicBoolean(true));
+
+        assertThat(service.startReExtractOutdated()).isNull();
+        verify(noticeRepository, never()).findCardRowsPostedSince(any());
+    }
+
+    @Test
+    void 대상이_없으면_시작하지_않고_잠금을_풀어_둔다() {
+        ExtractionService service = service();
+        when(noticeRepository.findCardRowsPostedSince(any())).thenReturn(List.of());
+
+        assertThat(service.startReExtractOutdated()).isZero();
+        assertThat(((java.util.concurrent.atomic.AtomicBoolean) ReflectionTestUtils.getField(service, "batchRunning"))
+                .get()).isFalse();
+    }
+
     @Test
     void preservesSeriesIdUpdatedDuringExtraction() {
         Notice initial = pendingNotice(1L, "hash-1");

@@ -199,6 +199,21 @@ public class Notice {
         return changes;
     }
 
+    /**
+     * 예전 형식 카드를 새 프롬프트로 다시 만든 카드로 바꾼다(일괄 재추출, 11/29). 공지가 바뀐 것이 아니라 모델·프롬프트가 바뀐 것이라
+     * revision·변경 요약은 그대로 두고 변경 기록도 남기지 않는다.
+     */
+    public void replaceCard(Card card, Instant deadlineAt, boolean deadlineAllDay, Instant now) {
+        this.card = card;
+        this.deadlineAt = deadlineAt;
+        this.deadlineAllDay = deadlineAt != null && deadlineAllDay;
+        this.extractionStatus = ExtractionStatus.DONE.name();
+        this.extractionReason = null;
+        this.extractedAt = now;
+        this.updatedAt = now;
+        reclassify();
+    }
+
     /** 카드는 null로 두고, 제목에서 읽은 마감(deadline_at)은 그대로 둔다(CLAUDE.md 8.1). */
     public void markNeedsOriginal(ExtractionReason reason, Instant now) {
         this.card = null;

@@ -110,6 +110,7 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
             where n.extractionStatus = 'DONE'
               and n.card is not null
               and n.postedAt >= :since
+            order by n.postedAt desc, n.id desc
             """)
     List<NoticeCardRow> findCardRowsPostedSince(Instant since);
 
