@@ -88,13 +88,14 @@ class ForecastServiceTest {
     @Test
     void 구독_목록과_추천_목록을_나누고_구독한_계열은_추천에서_뺀다() {
         ForecastSeries s1 = seed(1L, "복수전공 변경 신청", "학사지원팀", "ACADEMIC", SeriesAnchor.TERM_END);
-        ForecastSeries s2 = seed(2L, "컴공 졸업시험 신청", "컴퓨터정보공학부", "DEPARTMENT", SeriesAnchor.TERM_START);
-        ForecastSeries s3 = seed(3L, "경영 특강 안내", "경영학과", "DEPARTMENT", SeriesAnchor.TERM_START);
+        ForecastSeries s2 = seed(2L, "컴공 전공배정 안내", "컴퓨터정보공학부", "DEPARTMENT", SeriesAnchor.TERM_END);
+        ForecastSeries s3 = seed(3L, "경영 특강 안내", "경영학과", "DEPARTMENT", SeriesAnchor.TERM_END);
         when(seriesRepository.findAllBySeedTrueOrderByIdAsc()).thenReturn(List.of(s1, s2, s3));
         when(noticeRepository.findForecastNoticesBySeriesIds(List.of(1L, 2L, 3L))).thenReturn(List.of(
                 row(10L, 1L, 1L, LocalDate.of(2026, 5, 25), null),
-                row(11L, 2L, 2L, LocalDate.of(2026, 3, 10), null),
-                row(12L, 3L, 3L, LocalDate.of(2026, 3, 10), null)));
+                // 2026-1 end(6/22) -10 = 6/12 → 2026-2 end(12/20) -10 = 12/10(45일 이내)
+                row(11L, 2L, 2L, LocalDate.of(2026, 6, 12), null),
+                row(12L, 3L, 3L, LocalDate.of(2026, 6, 12), null)));
         when(followRepository.findAllByDeviceId("dev-1")).thenReturn(List.of(
                 SeriesFollow.of("dev-1", 1L, FollowNotify.IMMEDIATE, FollowSource.RECOMMENDED, NOW)));
 
@@ -102,6 +103,25 @@ class ForecastServiceTest {
 
         assertThat(response.following()).extracting(ForecastListResponse.FollowingItem::seriesId).containsExactly(1L);
         assertThat(response.recommended()).extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(2L);
+    }
+
+    @Test
+    void 추천_목록은_45일_이내_예보만_보이고_검색은_기간과_관계없이_전체에서_찾는다() {
+        ForecastSeries soon = seed(1L, "취득성적 포기", "학사지원팀", "ACADEMIC", SeriesAnchor.TERM_END);
+        ForecastSeries far = seed(2L, "장학조교 모집", "학생지원팀", "SCHOLARSHIP", SeriesAnchor.TERM_START);
+        when(seriesRepository.findAllBySeedTrueOrderByIdAsc()).thenReturn(List.of(soon, far));
+        when(noticeRepository.findForecastNoticesBySeriesIds(List.of(1L, 2L))).thenReturn(List.of(
+                // soon: 2026-2 end(12/20) -10 = 12/10 (11일 뒤 → 추천 포함)
+                row(10L, 1L, 1L, LocalDate.of(2026, 6, 12), null),
+                // far: 2026-2 이미 게시, 다음 2027-1 start(3/2) -10 = 2027-02-20 (83일 뒤 → 추천 제외)
+                row(20L, 2L, 1L, LocalDate.of(2026, 8, 21), null)));
+        when(followRepository.findAllByDeviceId("dev-1")).thenReturn(List.of());
+
+        ForecastListResponse list = service.list(device("컴퓨터정보공학부"), null);
+        assertThat(list.recommended()).extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(1L);
+
+        ForecastListResponse searched = service.list(device("컴퓨터정보공학부"), "장학조교");
+        assertThat(searched.recommended()).extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(2L);
     }
 
     @Test

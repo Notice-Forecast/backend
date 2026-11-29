@@ -42,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ForecastService {
 
+    static final long RECOMMEND_WINDOW_DAYS = 45;
     private static final Comparator<LocalDate> NULLS_LAST = Comparator.nullsLast(Comparator.naturalOrder());
 
     private final ForecastSeriesRepository seriesRepository;
@@ -82,7 +83,9 @@ public class ForecastService {
                 following.add(new FollowingItem(series.getId(), series.getName(), category,
                         prediction.expectedFrom(), prediction.expectedTo(), prediction.confidence(),
                         prediction.past().size(), follow.getSource(), follow.getNotify()));
-            } else if (normalizedQuery != null || isRecommended(series, rows, device, sourcesById)) {
+            } else if (normalizedQuery != null
+                    || (withinRecommendWindow(prediction.expectedFrom(), today)
+                            && isRecommended(series, rows, device, sourcesById))) {
                 recommended.add(new RecommendedItem(series.getId(), series.getName(), category,
                         prediction.expectedFrom(), prediction.expectedTo(), prediction.confidence(),
                         prediction.past().size()));
@@ -141,6 +144,11 @@ public class ForecastService {
     @Transactional
     public void unfollow(String deviceId, Long seriesId) {
         followRepository.deleteOne(deviceId, seriesId);
+    }
+
+    /** 추천 목록은 예상 시작일이 오늘로부터 45일 이내인 예보만 보여 준다(11/29 결정). 검색(?q=)은 기간 제한 없음. */
+    static boolean withinRecommendWindow(LocalDate expectedFrom, LocalDate today) {
+        return expectedFrom != null && !expectedFrom.isAfter(today.plusDays(RECOMMEND_WINDOW_DAYS));
     }
 
     /**
