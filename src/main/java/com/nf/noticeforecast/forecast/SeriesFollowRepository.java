@@ -11,6 +11,8 @@ public interface SeriesFollowRepository extends JpaRepository<SeriesFollow, Seri
 
     List<SeriesFollow> findAllByDeviceId(String deviceId);
 
+    List<SeriesFollow> findAllBySeriesIdAndNotify(Long seriesId, String notify);
+
     Optional<SeriesFollow> findByDeviceIdAndSeriesId(String deviceId, Long seriesId);
 
     @Modifying

@@ -114,6 +114,14 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
             """)
     List<NoticeCardRow> findCardRowsPostedSince(Instant since);
 
+    /** 직전 회차 비교용. 본문 없이 카드만 읽는다. */
+    @Query("""
+            select new com.nf.noticeforecast.notice.NoticeCardRow(n.id, n.sourceId, n.card)
+            from Notice n
+            where n.id = :id
+            """)
+    Optional<NoticeCardRow> findCardRowById(Long id);
+
     /** 종류·분류·닫힘 채우기용(NoticeClassificationBackfill). 목록에 나오는 공지만 본문 없이 읽는다. */
     @Query("""
             select new com.nf.noticeforecast.notice.NoticeClassRow(n.id, n.title, n.card, n.postedAt, n.deadlineAt,

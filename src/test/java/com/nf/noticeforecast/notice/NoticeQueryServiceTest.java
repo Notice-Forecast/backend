@@ -195,10 +195,67 @@ class NoticeQueryServiceTest {
                 new NoticeDetailResponse.PastRound(5L, "2026-1 계절학기", "2026-05-26"),
                 new NoticeDetailResponse.PastRound(3L, "2025-2 계절학기", "2025-11-19"),
                 new NoticeDetailResponse.PastRound(2L, "2025-1 계절학기", "2025-05-20"));
+        // 직전 회차(id 5)에 카드가 없으면(과거 이력) 게시 시기만 준다.
+        assertThat(detail.previousRound()).isNotNull();
+        assertThat(detail.previousRound().noticeId()).isEqualTo(5L);
+        assertThat(detail.previousRound().differences()).isEmpty();
+        assertThat(detail.previousRound().summary()).isEqualTo("지난 회차는 5/26 게시");
     }
 
     @Test
-    void 계열이_없으면_pastRounds는_빈_배열이다() {
+    void 직전_회차에_카드가_있으면_지난_마감과_조건_서류_차이를_안내한다() {
+        NoticeRepository noticeRepository = mock(NoticeRepository.class);
+        NoticeSourceRepository sourceRepository = mock(NoticeSourceRepository.class);
+        NoticeStatusRepository statusRepository = mock(NoticeStatusRepository.class);
+        NoticeChangeRepository changeRepository = mock(NoticeChangeRepository.class);
+        TermCalendarRepository termRepository = mock(TermCalendarRepository.class);
+        NoticeQueryService service = new NoticeQueryService(noticeRepository, sourceRepository, statusRepository,
+                changeRepository, termRepository, mock(EntityManager.class), Clock.systemUTC());
+
+        Notice current = Notice.builder()
+                .sourceId(1L).articleNo(301L).title("2026-2 계절학기")
+                .department("학사지원팀").postedAt(Instant.parse("2026-11-16T15:00:00Z"))
+                .sourceUrl("https://www.catholic.ac.kr/301").attachments(List.of())
+                .extractionStatus(ExtractionStatus.PENDING).now(Instant.parse("2026-11-16T15:00:00Z"))
+                .build();
+        ReflectionTestUtils.setField(current, "id", 10L);
+        ReflectionTestUtils.setField(current, "seriesId", 7L);
+        current.applyCard(new com.nf.noticeforecast.extract.card.Card("요약", true,
+                List.of(new com.nf.noticeforecast.extract.card.CardCondition("GPA", "GTE", List.of("3.5"), "3.5", "본문")),
+                List.of(new com.nf.noticeforecast.extract.card.ScheduleItem("APPLY_END", "신청 마감",
+                        "2026-11-21T17:00:00+09:00", false, "NOTICE")),
+                List.of(), null), null, false, "claude-haiku-5-5", Instant.parse("2026-11-16T16:00:00Z"));
+
+        com.nf.noticeforecast.extract.card.Card prevCard = new com.nf.noticeforecast.extract.card.Card("이전", true,
+                List.of(new com.nf.noticeforecast.extract.card.CardCondition("GPA", "GTE", List.of("3.0"), "3.0", "본문")),
+                List.of(new com.nf.noticeforecast.extract.card.ScheduleItem("APPLY_END", "신청 마감",
+                        "2026-05-30T17:00:00+09:00", false, "NOTICE")),
+                List.of(), null);
+
+        when(noticeRepository.findById(10L)).thenReturn(Optional.of(current));
+        when(sourceRepository.findById(1L)).thenReturn(Optional.of(source(1L, "가톨릭대학교", SourceKind.UNIVERSITY)));
+        when(changeRepository.findAllByNoticeIdOrderByRevisionDescIdAsc(10L)).thenReturn(List.of());
+        when(termRepository.findAll()).thenReturn(List.of(
+                TermCalendar.of("2026-1", LocalDate.of(2026, 3, 3), LocalDate.of(2026, 6, 19)),
+                TermCalendar.of("2026-2", LocalDate.of(2026, 9, 1), LocalDate.of(2026, 12, 18))));
+        when(noticeRepository.findTitlesBySeries(7L)).thenReturn(List.of(
+                new NoticeTitleRow(5L, 7L, "2026-1 계절학기", "학사지원팀", "ACADEMIC",
+                        Instant.parse("2026-05-25T15:00:00Z")),
+                new NoticeTitleRow(10L, 7L, "2026-2 계절학기", "학사지원팀", "ACADEMIC",
+                        Instant.parse("2026-11-16T15:00:00Z"))));
+        when(noticeRepository.findCardRowById(5L)).thenReturn(Optional.of(new NoticeCardRow(5L, 1L, prevCard)));
+
+        NoticeDetailResponse detail = service.detail(null, 10L);
+
+        assertThat(detail.previousRound()).isNotNull();
+        assertThat(detail.previousRound().noticeId()).isEqualTo(5L);
+        assertThat(detail.previousRound().differences()).extracting(NoticeDetailResponse.Difference::field)
+                .containsExactly(CardDiff.CONDITIONS);
+        assertThat(detail.previousRound().summary()).isEqualTo("지난 회차는 5/30 마감이었어요. 자격 조건이 바뀌었어요.");
+    }
+
+    @Test
+    void 계열이_없으면_pastRounds는_빈_배열이고_previousRound는_null이다() {
         NoticeRepository noticeRepository = mock(NoticeRepository.class);
         NoticeSourceRepository sourceRepository = mock(NoticeSourceRepository.class);
         NoticeStatusRepository statusRepository = mock(NoticeStatusRepository.class);
@@ -218,5 +275,6 @@ class NoticeQueryServiceTest {
         assertThat(detail.extraction().model()).isNull();
         assertThat(detail.extraction().readAttachments()).isEmpty();
         assertThat(detail.pastRounds()).isEmpty();
+        assertThat(detail.previousRound()).isNull();
     }
 }

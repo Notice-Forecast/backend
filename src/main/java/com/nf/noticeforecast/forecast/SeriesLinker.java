@@ -5,6 +5,7 @@ import com.nf.noticeforecast.extract.LlmRejectedException;
 import com.nf.noticeforecast.extract.LlmUnavailableException;
 import com.nf.noticeforecast.notice.NoticeRepository;
 import com.nf.noticeforecast.notice.NoticeTitleRow;
+import com.nf.noticeforecast.push.NoticeAlerts;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Instant;
@@ -44,6 +45,7 @@ public class SeriesLinker {
     private final ForecastSeriesRepository seriesRepository;
     private final SeriesJudgmentRepository judgmentRepository;
     private final SeriesJudge judge;
+    private final NoticeAlerts noticeAlerts;
     private final LlmProperties llmProperties;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
@@ -177,6 +179,14 @@ public class SeriesLinker {
                 created++;
             } else {
                 joined++;
+            }
+            if (assignedSeriesId != null) {
+                try {
+                    noticeAlerts.sendSeriesPosted(row, assignedSeriesId);
+                } catch (RuntimeException e) {
+                    log.warn("series posted alert failed for notice {} series {}: {}", row.id(), assignedSeriesId,
+                            e.toString());
+                }
             }
             index.add(entry(row, assignedSeriesId));
             processed++;

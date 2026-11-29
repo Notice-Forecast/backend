@@ -137,6 +137,15 @@ public class NoticeQueryService {
         MyStatus myStatus = device == null ? null
                 : noticeStatusRepository.findById(new NoticeStatus.Key(device.getId(), id))
                         .map(NoticeStatus::getStatus).orElse(null);
+        List<NoticeTitleRow> pastRows = pastRoundRows(notice);
+        List<NoticeDetailResponse.PastRound> pastRounds = pastRows.stream()
+                .map(row -> new NoticeDetailResponse.PastRound(
+                        row.id(),
+                        DisplayTitles.clean(row.title(), row.department()),
+                        LocalDate.ofInstant(row.postedAt(), KoreanTime.ZONE).toString()))
+                .toList();
+        NoticeDetailResponse.PreviousRound previousRound = pastRows.isEmpty() ? null
+                : previousRoundOf(notice, pastRows.getFirst());
         return new NoticeDetailResponse(
                 notice.getId(), notice.getArticleNo(), DisplayTitles.clean(notice.getTitle(), notice.getDepartment()),
                 notice.getDepartment(), sourceName,
@@ -146,7 +155,31 @@ public class NoticeQueryService {
                 new NoticeDetailResponse.Extraction(notice.getExtractionStatus(), notice.getExtractionReason(),
                         KoreanTime.from(notice.getExtractedAt()), notice.getExtractionModel(),
                         readAttachmentsOf(notice)),
-                notice.getCard(), pastRoundsOf(notice), notice.getChangeSummary(), changesOf(id), null, myStatus);
+                notice.getCard(), pastRounds, notice.getChangeSummary(), changesOf(id), previousRound, myStatus);
+    }
+
+    private NoticeDetailResponse.PreviousRound previousRoundOf(Notice current, NoticeTitleRow prevRow) {
+        LocalDate prevDate = LocalDate.ofInstant(prevRow.postedAt(), KoreanTime.ZONE);
+        String postedLabel = prevDate.format(DateTimeFormatter.ofPattern("M/d"));
+        Card prevCard = noticeRepository.findCardRowById(prevRow.id()).map(NoticeCardRow::card).orElse(null);
+        Card currentCard = current.getCard();
+        if (prevCard == null || currentCard == null) {
+            return new NoticeDetailResponse.PreviousRound(prevRow.id(), KoreanTime.from(prevRow.postedAt()),
+                    List.of(), "지난 회차는 " + postedLabel + " 게시");
+        }
+        List<CardDiff.CardChange> diffs = CardDiff.diffForPreviousRound(prevCard, currentCard);
+        List<NoticeDetailResponse.Difference> differences = diffs.stream()
+                .map(d -> new NoticeDetailResponse.Difference(d.field(), d.before(), d.after()))
+                .toList();
+        String prevDeadline = CardDiff.scheduleDateValue(prevCard, "APPLY_END");
+        String prefix = prevDeadline != null
+                ? "지난 회차는 " + ChangeSummaries.dates(prevDeadline) + " 마감이었어요."
+                : "지난 회차는 " + postedLabel + " 게시됐어요.";
+        String summary = diffs.isEmpty()
+                ? prefix + " 자격 조건과 서류는 같아요."
+                : prefix + " " + ChangeSummaries.of(diffs);
+        return new NoticeDetailResponse.PreviousRound(prevRow.id(), KoreanTime.from(prevRow.postedAt()),
+                differences, summary);
     }
 
     static List<String> readAttachmentsOf(Notice notice) {
@@ -160,8 +193,8 @@ public class NoticeQueryService {
                 .toList();
     }
 
-    /** 같은 계열의 지난 회차(학기마다 첫 게시, 최근 3개, 제목은 16.5 규칙 정리). 계열이 없으면 빈 배열. */
-    private List<NoticeDetailResponse.PastRound> pastRoundsOf(Notice notice) {
+    /** 같은 계열의 지난 회차 행(학기마다 첫 게시, 최근 3개, 최신순). 계열이 없으면 빈 배열. */
+    private List<NoticeTitleRow> pastRoundRows(Notice notice) {
         if (notice.getSeriesId() == null) {
             return List.of();
         }
@@ -173,11 +206,11 @@ public class NoticeQueryService {
                 termCalendarRepository.findAll().stream()
                         .sorted(Comparator.comparing(TermCalendar::getStartDate))
                         .toList());
-        return selectPastRounds(notice, sameSeries, sortedTerms);
+        return selectPastRoundRows(notice, sameSeries, sortedTerms);
     }
 
-    static List<NoticeDetailResponse.PastRound> selectPastRounds(Notice notice, List<NoticeTitleRow> sameSeries,
-                                                                 List<TermCalendar> sortedTerms) {
+    static List<NoticeTitleRow> selectPastRoundRows(Notice notice, List<NoticeTitleRow> sameSeries,
+                                                    List<TermCalendar> sortedTerms) {
         String currentTerm = ForecastCalculator.termOfSorted(
                 LocalDate.ofInstant(notice.getPostedAt(), KoreanTime.ZONE), sortedTerms);
         Map<String, NoticeTitleRow> firstPerTerm = new LinkedHashMap<>();
@@ -195,10 +228,6 @@ public class NoticeQueryService {
                 .sorted(Comparator.comparing(NoticeTitleRow::postedAt).reversed()
                         .thenComparing(NoticeTitleRow::id, Comparator.reverseOrder()))
                 .limit(MAX_PAST_ROUNDS)
-                .map(row -> new NoticeDetailResponse.PastRound(
-                        row.id(),
-                        DisplayTitles.clean(row.title(), row.department()),
-                        LocalDate.ofInstant(row.postedAt(), KoreanTime.ZONE).toString()))
                 .toList();
     }
 

@@ -13,6 +13,7 @@ import com.nf.noticeforecast.extract.LlmProperties;
 import com.nf.noticeforecast.extract.LlmUnavailableException;
 import com.nf.noticeforecast.notice.NoticeRepository;
 import com.nf.noticeforecast.notice.NoticeTitleRow;
+import com.nf.noticeforecast.push.NoticeAlerts;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -33,6 +34,7 @@ class SeriesLinkerTest {
     private final ForecastSeriesRepository seriesRepository = mock(ForecastSeriesRepository.class);
     private final SeriesJudgmentRepository judgments = mock(SeriesJudgmentRepository.class);
     private final SeriesJudge judge = mock(SeriesJudge.class);
+    private final NoticeAlerts noticeAlerts = mock(NoticeAlerts.class);
     private final AtomicLong nextSeriesId = new AtomicLong(100);
     private SeriesLinker linker;
 
@@ -48,7 +50,7 @@ class SeriesLinkerTest {
 
     @BeforeEach
     void setUp() {
-        linker = new SeriesLinker(notices, seriesRepository, judgments, judge,
+        linker = new SeriesLinker(notices, seriesRepository, judgments, judge, noticeAlerts,
                 new LlmProperties("key", null, null, null), Clock.fixed(T, ZoneOffset.UTC), txTemplate());
         when(seriesRepository.save(any())).thenAnswer(invocation -> {
             ForecastSeries series = invocation.getArgument(0);
@@ -135,7 +137,7 @@ class SeriesLinkerTest {
 
     @Test
     void LLM_키가_없으면_돌지_않는다() {
-        SeriesLinker noKey = new SeriesLinker(notices, seriesRepository, judgments, judge,
+        SeriesLinker noKey = new SeriesLinker(notices, seriesRepository, judgments, judge, noticeAlerts,
                 new LlmProperties("", null, null, null), Clock.systemUTC(), txTemplate());
 
         assertThat(noKey.linkPending().ran()).isFalse();
