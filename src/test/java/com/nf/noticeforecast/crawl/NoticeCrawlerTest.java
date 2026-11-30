@@ -148,6 +148,37 @@ class NoticeCrawlerTest {
     }
 
     @Test
+    void 학과를_지정하면_그_학과_사이트만_모으고_학교_공지와_학사일정은_건너뛴다() {
+        String deptList = "https://biz.catholic.ac.kr/biz/community/notice.do";
+        NoticeSource business = NoticeSource.of("경영학과", "https://biz.catholic.ac.kr", "/biz/community/notice.do",
+                SourceKind.DEPARTMENT);
+        NoticeSource other = NoticeSource.of("사회학과", "https://soc.catholic.ac.kr", "/soc/community/notice.do",
+                SourceKind.DEPARTMENT);
+        ReflectionTestUtils.setField(business, "id", 2L);
+        ReflectionTestUtils.setField(other, "id", 3L);
+        NoticeCrawler crawler = crawler();
+        when(sourceRepository.findAllByEnabledTrueOrderByIdAsc()).thenReturn(List.of(source, business, other));
+        pages.put("https://biz.catholic.ac.kr/robots.txt", new FetchResult(200, "User-agent: *\nDisallow: /_attach/\n"));
+        pages.put(deptList + "?mode=list&articleLimit=10&article.offset=10", new FetchResult(200, listPage(401, 402)));
+        pages.put(deptList + "?mode=list&articleLimit=10&article.offset=20", new FetchResult(200, listPage()));
+
+        NoticeCrawler.CrawlReport report = crawler.backfill(List.of("경영 학과"));
+
+        assertThat(report.getSaved()).isEqualTo(2);
+        assertThat(report.getTerms()).isZero();
+        assertThat(requested).allMatch(url -> url.startsWith("https://biz.catholic.ac.kr"));
+    }
+
+    @Test
+    void 수집하지_않는_학과를_지정하면_아무것도_받지_않고_400이다() {
+        NoticeCrawler crawler = crawler();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> crawler.backfill(List.of("없는학과")))
+                .isInstanceOf(com.nf.noticeforecast.global.error.InvalidFieldException.class);
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
     void 목록에서_밀려난_마감_전_공지도_원문_주소로_다시_확인한다() {
         pages.put(BASE + "/robots.txt", new FetchResult(200, "User-agent: *\nDisallow: /_attach/\n"));
         pages.put(LIST, new FetchResult(200, listPage()));

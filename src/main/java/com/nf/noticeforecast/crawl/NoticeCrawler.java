@@ -2,7 +2,9 @@ package com.nf.noticeforecast.crawl;
 
 import com.nf.noticeforecast.forecast.TermCalendar;
 import com.nf.noticeforecast.forecast.TermCalendarRepository;
+import com.nf.noticeforecast.global.error.InvalidFieldException;
 import com.nf.noticeforecast.global.time.KoreanTime;
+import com.nf.noticeforecast.notice.DepartmentNames;
 import com.nf.noticeforecast.notice.ExtractionReason;
 import com.nf.noticeforecast.notice.ExtractionStatus;
 import com.nf.noticeforecast.notice.Notice;
@@ -191,16 +193,48 @@ public class NoticeCrawler {
      * 정기 수집이 보는 앞 페이지는 건너뛰고, 학교 공지는 끝까지, 컴퓨터정보공학부는 2019년 글까지 본다.
      */
     public synchronized CrawlReport backfill() {
+        return backfill(List.of());
+    }
+
+    /**
+     * departments가 비어 있으면 학사일정·학교 공지·컴퓨터정보공학부를, 있으면 그 학과 사이트만 2019년 글까지 모은다
+     * (11/30 결정, 페르소나 학과 예보용). 학과 이름은 가운뎃점·공백을 빼고 비교하고, 수집하지 않는 학과가 있으면 400.
+     */
+    public synchronized CrawlReport backfill(List<String> departments) {
+        List<NoticeSource> sources = sourceRepository.findAllByEnabledTrueOrderByIdAsc();
+        Set<String> wanted = new HashSet<>();
+        for (String name : departments == null ? List.<String>of() : departments) {
+            if (name != null && !name.isBlank()) {
+                wanted.add(DepartmentNames.normalize(name));
+            }
+        }
+        boolean targeted = !wanted.isEmpty();
+        if (targeted) {
+            Set<String> known = new HashSet<>();
+            sources.stream().filter(s -> s.getKind() == SourceKind.DEPARTMENT)
+                    .forEach(s -> known.add(DepartmentNames.normalize(s.getName())));
+            List<String> unknown = departments.stream()
+                    .filter(name -> name != null && !name.isBlank() && !known.contains(DepartmentNames.normalize(name)))
+                    .toList();
+            if (!unknown.isEmpty()) {
+                throw new InvalidFieldException("departments", "수집하지 않는 학과입니다: " + String.join(", ", unknown));
+            }
+        }
         RobotsPolicy robots = new RobotsPolicy(client);
         CrawlReport report = new CrawlReport();
-        try {
-            report.terms = collectTermCalendar(robots);
-        } catch (Exception e) {
-            log.warn("term calendar failed: {}", e.toString());
+        if (!targeted) {
+            try {
+                report.terms = collectTermCalendar(robots);
+            } catch (Exception e) {
+                log.warn("term calendar failed: {}", e.toString());
+            }
         }
-        for (NoticeSource source : sourceRepository.findAllByEnabledTrueOrderByIdAsc()) {
+        for (NoticeSource source : sources) {
             boolean university = source.getKind() == SourceKind.UNIVERSITY;
-            if (!university && !source.host().startsWith(BACKFILL_DEPARTMENT_HOST)) {
+            boolean include = targeted
+                    ? source.getKind() == SourceKind.DEPARTMENT && wanted.contains(DepartmentNames.normalize(source.getName()))
+                    : university || source.host().startsWith(BACKFILL_DEPARTMENT_HOST);
+            if (!include) {
                 continue;
             }
             try {
