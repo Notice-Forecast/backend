@@ -82,6 +82,54 @@ class PushDispatcherTest {
     }
 
     @Test
+    void 새_공지는_안내형이면_안내_알림_설정을_신청형이면_새_공지_설정을_본다() {
+        when(sender.send(any(), anyString())).thenReturn(new PushSender.Result(PushSender.Outcome.SENT, 201));
+        PushPayload newNotice = PushPayload.forNotice(PushType.NEW_NOTICE, "홈페이지 접속 중단", "요약", 2048L);
+
+        device.updateAlerts(true, true, true, true, false, null);
+        assertThat(dispatcher.dispatchNewNotice(device, newNotice, true))
+                .isEqualTo(PushDispatcher.Delivery.SKIPPED_SETTING);
+        assertThat(dispatcher.dispatchNewNotice(device, newNotice, false)).isEqualTo(PushDispatcher.Delivery.SENT);
+
+        device.updateAlerts(false, true, true, true, true, null);
+        assertThat(dispatcher.dispatchNewNotice(device, newNotice, false))
+                .isEqualTo(PushDispatcher.Delivery.SKIPPED_SETTING);
+        assertThat(dispatcher.dispatchNewNotice(device, newNotice, true)).isEqualTo(PushDispatcher.Delivery.SENT);
+    }
+
+    @Test
+    void 안내_예보_알림_설정을_보내지_않으면_지금_값을_유지한다() {
+        assertThat(device.isAlertInfoNotice()).isTrue();
+        assertThat(device.isAlertSeriesPosted()).isTrue();
+        device.updateAlerts(true, true, true, true, false, false);
+        device.updateAlerts(true, true, true, true, null, null);
+        assertThat(device.isAlertInfoNotice()).isFalse();
+        assertThat(device.isAlertSeriesPosted()).isFalse();
+    }
+
+    @Test
+    void 알림_설정을_끄면_종류마다_그_푸시를_보내지_않는다() {
+        when(sender.send(any(), anyString())).thenReturn(new PushSender.Result(PushSender.Outcome.SENT, 201));
+        PushPayload deadline = PushPayload.forNotice(PushType.DEADLINE, "t", "b", 1L);
+        PushPayload changed = PushPayload.forNotice(PushType.NOTICE_CHANGED, "t", "b", 1L);
+        PushPayload prep = PushPayload.forNotice(PushType.PREP_START, "t", "b", 1L);
+        PushPayload newNotice = PushPayload.forNotice(PushType.NEW_NOTICE, "t", "b", 1L);
+        PushPayload series = PushPayload.forNotice(PushType.SERIES_POSTED, "t", "b", 1L);
+
+        device.updateAlerts(false, false, false, false, false, false);
+
+        assertThat(dispatcher.dispatch(device, deadline, null, 0)).isEqualTo(PushDispatcher.Delivery.SKIPPED_SETTING);
+        assertThat(dispatcher.dispatch(device, changed, null, 1)).isEqualTo(PushDispatcher.Delivery.SKIPPED_SETTING);
+        assertThat(dispatcher.dispatch(device, prep, null, 0)).isEqualTo(PushDispatcher.Delivery.SKIPPED_SETTING);
+        assertThat(dispatcher.dispatchNewNotice(device, newNotice, false))
+                .isEqualTo(PushDispatcher.Delivery.SKIPPED_SETTING);
+        assertThat(dispatcher.dispatchNewNotice(device, newNotice, true))
+                .isEqualTo(PushDispatcher.Delivery.SKIPPED_SETTING);
+        assertThat(dispatcher.dispatch(device, series, 11L, 0)).isEqualTo(PushDispatcher.Delivery.SKIPPED_SETTING);
+        verify(sender, never()).send(any(), anyString());
+    }
+
+    @Test
     void 구독이_만료되면_지우고_일시_실패는_기록하지_않는다() {
         when(sender.send(any(), anyString())).thenReturn(new PushSender.Result(PushSender.Outcome.GONE, 410));
         assertThat(dispatcher.dispatch(device, payload, null, 1)).isEqualTo(PushDispatcher.Delivery.GONE);

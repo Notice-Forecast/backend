@@ -6,26 +6,53 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import com.nf.noticeforecast.device.dto.AlertSettings;
+import com.nf.noticeforecast.device.dto.DeviceSettingsRequest;
+import com.nf.noticeforecast.device.dto.MatchFilter;
 import com.nf.noticeforecast.device.dto.PushSubscriptionRequest;
 import com.nf.noticeforecast.forecast.SeriesFollowRepository;
 import com.nf.noticeforecast.global.error.InvalidFieldException;
 import com.nf.noticeforecast.notice.NoticeStatusRepository;
 import com.nf.noticeforecast.notice.ReportRepository;
 import com.nf.noticeforecast.push.PushLogRepository;
+import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class DeviceServiceTest {
 
     private final PushSubscriptionRepository pushSubscriptions = mock(PushSubscriptionRepository.class);
+    private final DeviceRepository devices = mock(DeviceRepository.class);
     private final DeviceService service = new DeviceService(
-            mock(DeviceRepository.class), pushSubscriptions, mock(NoticeStatusRepository.class),
+            devices, pushSubscriptions, mock(NoticeStatusRepository.class),
             mock(ReportRepository.class), mock(PushLogRepository.class), mock(SeriesFollowRepository.class),
             new RestoreCodeGenerator());
 
     private static String b64(int byteLength) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[byteLength]);
+    }
+
+    @Test
+    void 알림_설정은_칸마다_제자리에_저장하고_안내_예보_칸을_생략하면_유지한다() {
+        Device device = Device.register("ABCD-EFGH", Instant.now());
+        when(devices.findById(device.getId())).thenReturn(Optional.of(device));
+        MatchFilter filter = new MatchFilter("컴퓨터정보공학부", List.of(), 3, EnrollmentStatus.ENROLLED);
+
+        AlertSettings saved = service.updateSettings(device.getId(), new DeviceSettingsRequest(
+                new AlertSettings(true, false, true, false, false, true), filter)).alertSettings();
+        assertThat(saved).isEqualTo(new AlertSettings(true, false, true, false, false, true));
+
+        saved = service.updateSettings(device.getId(), new DeviceSettingsRequest(
+                new AlertSettings(false, true, false, true, true, false), filter)).alertSettings();
+        assertThat(saved).isEqualTo(new AlertSettings(false, true, false, true, true, false));
+
+        saved = service.updateSettings(device.getId(), new DeviceSettingsRequest(
+                new AlertSettings(true, true, true, true, null, null), filter)).alertSettings();
+        assertThat(saved).isEqualTo(new AlertSettings(true, true, true, true, true, false));
     }
 
     @Test

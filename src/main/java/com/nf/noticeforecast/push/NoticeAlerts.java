@@ -99,13 +99,14 @@ public class NoticeAlerts {
         PushPayload payload = PushPayload.forNotice(PushType.NEW_NOTICE,
                 DisplayTitles.clean(notice.getTitle(), notice.getDepartment()),
                 notice.getCard().summary(), notice.getId());
+        boolean info = notice.getCard().infoKind();
         int sent = 0;
         for (Device device : subscribedDevices()) {
             if (device.hasMatchFilter() && !withStatus.contains(device.getId()) && seesSource(device, source)
                     && ServerEligibility.notExcluded(notice.getCard(), device)
                     && !pushLogRepository.existsByDeviceIdAndTypeAndNoticeId(device.getId(),
                             PushType.SERIES_POSTED.name(), notice.getId())
-                    && dispatcher.dispatch(device, payload, null, 0) == PushDispatcher.Delivery.SENT) {
+                    && dispatcher.dispatchNewNotice(device, payload, info) == PushDispatcher.Delivery.SENT) {
                 sent++;
             }
         }

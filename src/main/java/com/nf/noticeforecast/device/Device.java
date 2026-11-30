@@ -10,6 +10,7 @@ import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -38,6 +39,16 @@ public class Device {
 
     @Column(nullable = false)
     private boolean alertDeadline = true;
+
+    /** 안내형(INFO) 새 공지 알림(11/30). 열을 새로 붙일 때 기존 기기도 켜진 상태가 되도록 DB 기본값을 둔다. */
+    @ColumnDefault("true")
+    @Column(nullable = false)
+    private boolean alertInfoNotice = true;
+
+    /** 구독한 예보 계열 게시 알림(11/30). 구독은 그대로 두고 알림만 끄는 용도다. */
+    @ColumnDefault("true")
+    @Column(nullable = false)
+    private boolean alertSeriesPosted = true;
 
     @Column(length = 100)
     private String matchDepartment;
@@ -69,10 +80,22 @@ public class Device {
     }
 
     public void updateAlerts(boolean newNotice, boolean prepStart, boolean noticeChanged, boolean deadline) {
+        updateAlerts(newNotice, prepStart, noticeChanged, deadline, null, null);
+    }
+
+    /** infoNotice·seriesPosted가 null이면(예전 프론트가 보내지 않음) 지금 값을 그대로 둔다. */
+    public void updateAlerts(boolean newNotice, boolean prepStart, boolean noticeChanged, boolean deadline,
+                             Boolean infoNotice, Boolean seriesPosted) {
         this.alertNewNotice = newNotice;
         this.alertPrepStart = prepStart;
         this.alertNoticeChanged = noticeChanged;
         this.alertDeadline = deadline;
+        if (infoNotice != null) {
+            this.alertInfoNotice = infoNotice;
+        }
+        if (seriesPosted != null) {
+            this.alertSeriesPosted = seriesPosted;
+        }
     }
 
     public void updateMatchFilter(String department, List<String> extraDepartments, int grade,

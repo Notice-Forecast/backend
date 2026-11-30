@@ -13,7 +13,8 @@ public record DeviceResponse(
 ) {
     public static DeviceResponse of(Device device, boolean pushSubscribed) {
         AlertSettings alerts = new AlertSettings(device.isAlertNewNotice(), device.isAlertPrepStart(),
-                device.isAlertNoticeChanged(), device.isAlertDeadline());
+                device.isAlertNoticeChanged(), device.isAlertDeadline(), device.isAlertInfoNotice(),
+                device.isAlertSeriesPosted());
         MatchFilter filter = device.hasMatchFilter()
                 ? new MatchFilter(device.getMatchDepartment(), device.getMatchExtraDepartments(),
                         device.getMatchGrade(), device.getMatchEnrollmentStatus())
