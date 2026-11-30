@@ -103,9 +103,9 @@ class ForecastServiceTest {
 
         assertThat(response.following()).extracting(ForecastListResponse.FollowingItem::seriesId).containsExactly(1L);
         assertThat(response.recommended()).extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(2L);
-        // 구독 중(1)과 다른 학과 계열(3)도 전체 목록에 들어간다. 2·3은 12/10, 1은 이번 학기 시기가 지나 다음 학기로 예상
+        // 구독 중(1)은 전체 목록에 들어가고 다른 학과 계열(3)은 빠진다. 2는 12/10, 1은 이번 학기 시기가 지나 다음 학기로 예상
         assertThat(response.all()).extracting(ForecastListResponse.RecommendedItem::seriesId)
-                .containsExactly(2L, 3L, 1L);
+                .containsExactly(2L, 1L);
         assertThat(response.all()).extracting(ForecastListResponse.RecommendedItem::expectedFrom)
                 .isSortedAccordingTo(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()));
     }
@@ -204,6 +204,41 @@ class ForecastServiceTest {
         ForecastListResponse response = service.list(device("컴퓨터정보공학부"), null);
 
         assertThat(response.recommended()).isEmpty();
+    }
+
+    @Test
+    void 전체_목록은_학교_계열과_내_학과_계열만_보이고_구독하거나_검색하면_다른_학과도_보인다() {
+        ForecastSeries univSeries = seed(1L, "취득성적 포기", "학사행정팀", "ACADEMIC", SeriesAnchor.TERM_END);
+        ForecastSeries csieSeries = seed(2L, "졸업시험 신청", "컴퓨터정보공학부", "DEPARTMENT", SeriesAnchor.TERM_START);
+        ForecastSeries bizSeries = seed(3L, "경영 특강 안내", "경영학과", "DEPARTMENT", SeriesAnchor.TERM_START);
+        // 첫 글은 학과 재게시라 학과로 찍혔지만 학교 공지가 섞인 계열은 모두에게 보인다
+        ForecastSeries repost = seed(4L, "공결 신청", "컴퓨터정보공학부", "DEPARTMENT", SeriesAnchor.TERM_START);
+        when(seriesRepository.findAllBySeedTrueOrderByIdAsc()).thenReturn(List.of(univSeries, csieSeries, bizSeries, repost));
+        when(noticeRepository.findForecastNoticesBySeriesIds(List.of(1L, 2L, 3L, 4L))).thenReturn(List.of(
+                row(10L, 1L, 1L, LocalDate.of(2026, 6, 12), null),
+                row(20L, 2L, 2L, LocalDate.of(2026, 9, 20), null),
+                row(30L, 3L, 3L, LocalDate.of(2026, 9, 20), null),
+                row(40L, 4L, 2L, LocalDate.of(2026, 3, 10), null),
+                row(41L, 4L, 1L, LocalDate.of(2026, 9, 5), null)));
+        when(followRepository.findAllByDeviceId("dev-1")).thenReturn(List.of());
+
+        assertThat(service.list(device("컴퓨터정보공학부"), null).all())
+                .extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactlyInAnyOrder(1L, 2L, 4L);
+        assertThat(service.list(device("경영학과"), null).all())
+                .extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactlyInAnyOrder(1L, 3L, 4L);
+
+        Device extra = device("경영학과");
+        extra.updateMatchFilter("경영학과", List.of("컴퓨터정보공학부"), 3, EnrollmentStatus.ENROLLED);
+        assertThat(service.list(extra, null).all())
+                .extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactlyInAnyOrder(1L, 2L, 3L, 4L);
+
+        assertThat(service.list(device("컴퓨터정보공학부"), "경영 특강").all())
+                .extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(3L);
+
+        when(followRepository.findAllByDeviceId("dev-1")).thenReturn(List.of(
+                SeriesFollow.of("dev-1", 3L, FollowNotify.IMMEDIATE, FollowSource.MANUAL, NOW)));
+        assertThat(service.list(device("컴퓨터정보공학부"), null).all())
+                .extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactlyInAnyOrder(1L, 2L, 3L, 4L);
     }
 
     @Test

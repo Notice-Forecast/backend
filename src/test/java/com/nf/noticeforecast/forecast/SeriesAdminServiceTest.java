@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.nf.noticeforecast.global.error.BusinessException;
 import com.nf.noticeforecast.global.error.ErrorCode;
+import com.nf.noticeforecast.notice.NoticeCategory;
 import com.nf.noticeforecast.notice.NoticeRepository;
 import com.nf.noticeforecast.notice.NoticeTitleRow;
 import java.time.Instant;
@@ -80,7 +81,7 @@ class SeriesAdminServiceTest {
         SeriesAdminService service = new SeriesAdminService(seriesRepo, noticeRepo, termRepo,
                 mock(SeriesLinker.class), new TransactionTemplate(txManager));
 
-        SeriesAdminService.SeriesSummary summary = service.curate(5L, "교내 근로장학생", SeriesAnchor.TERM_START, true, null);
+        SeriesAdminService.SeriesSummary summary = service.curate(5L, "교내 근로장학생", SeriesAnchor.TERM_START, true, null, null);
 
         assertThat(summary.name()).isEqualTo("교내 근로장학생");
         assertThat(summary.rounds()).isEqualTo(3L);
@@ -102,11 +103,32 @@ class SeriesAdminServiceTest {
         SeriesAdminService service = new SeriesAdminService(seriesRepo, noticeRepo, mock(TermCalendarRepository.class),
                 mock(SeriesLinker.class), new TransactionTemplate(txManager));
 
-        assertThat(service.curate(178L, null, SeriesAnchor.TERM_END, true, " 학부대학운영팀 ").department())
+        assertThat(service.curate(178L, null, SeriesAnchor.TERM_END, true, " 학부대학운영팀 ", null).department())
                 .isEqualTo("학부대학운영팀");
-        assertThat(service.curate(178L, null, SeriesAnchor.TERM_END, true, "  ").department())
+        assertThat(service.curate(178L, null, SeriesAnchor.TERM_END, true, "  ", null).department())
                 .isEqualTo("학부대학운영팀");
-        assertThat(service.curate(178L, null, SeriesAnchor.TERM_END, true, null).department())
+        assertThat(service.curate(178L, null, SeriesAnchor.TERM_END, true, null, null).department())
                 .isEqualTo("학부대학운영팀");
+    }
+
+    @Test
+    void curate에_분류를_주면_계열_분류를_바꾸고_생략하면_그대로_둔다() {
+        ForecastSeriesRepository seriesRepo = mock(ForecastSeriesRepository.class);
+        ForecastSeries series = ForecastSeries.startFrom("취득성적포기", "취득성적 포기 신청 안내",
+                "컴퓨터정보공학부", "DEPARTMENT", Instant.parse("2025-06-01T00:00:00Z"));
+        ReflectionTestUtils.setField(series, "id", 36L);
+        when(seriesRepo.findById(36L)).thenReturn(Optional.of(series));
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        when(txManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        SeriesAdminService service = new SeriesAdminService(seriesRepo, mock(NoticeRepository.class),
+                mock(TermCalendarRepository.class), mock(SeriesLinker.class), new TransactionTemplate(txManager));
+
+        SeriesAdminService.SeriesSummary changed =
+                service.curate(36L, null, SeriesAnchor.TERM_END, true, "학사행정팀", NoticeCategory.ACADEMIC);
+        assertThat(changed.category()).isEqualTo("ACADEMIC");
+        assertThat(changed.department()).isEqualTo("학사행정팀");
+
+        assertThat(service.curate(36L, null, SeriesAnchor.TERM_END, true, null, null).category())
+                .isEqualTo("ACADEMIC");
     }
 }

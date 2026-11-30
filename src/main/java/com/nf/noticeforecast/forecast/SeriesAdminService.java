@@ -4,6 +4,7 @@ import com.nf.noticeforecast.global.error.BusinessException;
 import com.nf.noticeforecast.global.error.ErrorCode;
 import com.nf.noticeforecast.global.error.InvalidFieldException;
 import com.nf.noticeforecast.global.time.KoreanTime;
+import com.nf.noticeforecast.notice.NoticeCategory;
 import com.nf.noticeforecast.notice.NoticeRepository;
 import com.nf.noticeforecast.notice.NoticeTitleRow;
 import java.time.Instant;
@@ -33,8 +34,8 @@ public class SeriesAdminService {
     private final SeriesLinker seriesLinker;
     private final TransactionTemplate transactionTemplate;
 
-    public record SeriesSummary(Long id, String name, String department, boolean seed, SeriesAnchor anchor,
-                                long rounds, LocalDate firstPosted, LocalDate lastPosted) {
+    public record SeriesSummary(Long id, String name, String department, String category, boolean seed,
+                                SeriesAnchor anchor, long rounds, LocalDate firstPosted, LocalDate lastPosted) {
     }
 
     /** @param term 게시일이 속한 학기(학기 시작일 기준). 학사일정이 없는 해(2019·2020)는 null */
@@ -95,10 +96,12 @@ public class SeriesAdminService {
     }
 
     @Transactional
-    public SeriesSummary curate(Long id, String name, SeriesAnchor anchor, boolean seed, String department) {
+    public SeriesSummary curate(Long id, String name, SeriesAnchor anchor, boolean seed, String department,
+                                NoticeCategory category) {
         ForecastSeries series = find(id);
         series.curate(name, anchor, seed);
         series.relabelDepartment(department);
+        series.relabelCategory(category);
         NoticeRepository.SeriesStats stats = noticeRepository.summarizeSeries(id);
         return summary(series, stats == null ? 0 : stats.rounds(),
                 stats == null ? null : stats.firstPostedAt(),
@@ -126,7 +129,8 @@ public class SeriesAdminService {
     }
 
     private static SeriesSummary summary(ForecastSeries series, long rounds, Instant first, Instant last) {
-        return new SeriesSummary(series.getId(), series.getName(), series.getDepartment(), series.isSeed(),
+        return new SeriesSummary(series.getId(), series.getName(), series.getDepartment(), series.getCategory(),
+                series.isSeed(),
                 series.getAnchor(), rounds,
                 first == null ? null : LocalDate.ofInstant(first, KoreanTime.ZONE),
                 last == null ? null : LocalDate.ofInstant(last, KoreanTime.ZONE));

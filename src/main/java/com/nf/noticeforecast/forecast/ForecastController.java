@@ -27,7 +27,8 @@ public class ForecastController {
 
     @Operation(summary = "예보 목록(구독 중·추천·전체)",
             description = "시드 계열을 대상으로 구독 중인 목록, 추천 목록, 전체 목록(all, 예상 시작일 순)을 돌려줍니다. "
-                    + "q를 보내면 추천 여부와 무관하게 이름으로 검색하고, all에도 검색 결과만 담습니다.",
+                    + "all은 학교 계열과 내 주전공·추가 전공 학과 계열만 담고, 구독 중인 계열은 학과와 상관없이 담습니다. "
+                    + "q를 보내면 추천 여부·학과와 무관하게 이름으로 검색하고, all에도 검색 결과만 담습니다.",
             security = @SecurityRequirement(name = OpenApiConfig.DEVICE_ID))
     @GetMapping
     public ForecastListResponse list(
