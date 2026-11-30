@@ -66,6 +66,15 @@ public class ForecastSeries {
         this.seed = seed;
     }
 
+    /** 첫 글 부서로 정해진 계열 부서를 사람이 고친다. 비어 있으면 그대로 둔다(12/1 결정). */
+    public void relabelDepartment(String department) {
+        if (department == null || department.isBlank()) {
+            return;
+        }
+        String stripped = department.strip();
+        this.department = stripped.length() > 100 ? stripped.substring(0, 100) : stripped;
+    }
+
     public static ForecastSeries startFrom(String normalizedTitle, String fallbackTitle, String department,
                                            String category, Instant now) {
         ForecastSeries series = new ForecastSeries();

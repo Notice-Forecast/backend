@@ -80,11 +80,33 @@ class SeriesAdminServiceTest {
         SeriesAdminService service = new SeriesAdminService(seriesRepo, noticeRepo, termRepo,
                 mock(SeriesLinker.class), new TransactionTemplate(txManager));
 
-        SeriesAdminService.SeriesSummary summary = service.curate(5L, "교내 근로장학생", SeriesAnchor.TERM_START, true);
+        SeriesAdminService.SeriesSummary summary = service.curate(5L, "교내 근로장학생", SeriesAnchor.TERM_START, true, null);
 
         assertThat(summary.name()).isEqualTo("교내 근로장학생");
         assertThat(summary.rounds()).isEqualTo(3L);
         assertThat(summary.seed()).isTrue();
+        assertThat(summary.department()).isEqualTo("학생지원팀");
         verify(termRepo, never()).findAll();
+    }
+
+    @Test
+    void curate에_부서를_주면_계열_부서를_바꾸고_비우면_그대로_둔다() {
+        ForecastSeriesRepository seriesRepo = mock(ForecastSeriesRepository.class);
+        NoticeRepository noticeRepo = mock(NoticeRepository.class);
+        ForecastSeries series = ForecastSeries.startFrom("계절학기수요조사", "겨울 계절학기 개설 희망과목 수요조사",
+                "컴퓨터정보공학부", null, Instant.parse("2025-10-17T00:00:00Z"));
+        ReflectionTestUtils.setField(series, "id", 178L);
+        when(seriesRepo.findById(178L)).thenReturn(Optional.of(series));
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        when(txManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        SeriesAdminService service = new SeriesAdminService(seriesRepo, noticeRepo, mock(TermCalendarRepository.class),
+                mock(SeriesLinker.class), new TransactionTemplate(txManager));
+
+        assertThat(service.curate(178L, null, SeriesAnchor.TERM_END, true, " 학부대학운영팀 ").department())
+                .isEqualTo("학부대학운영팀");
+        assertThat(service.curate(178L, null, SeriesAnchor.TERM_END, true, "  ").department())
+                .isEqualTo("학부대학운영팀");
+        assertThat(service.curate(178L, null, SeriesAnchor.TERM_END, true, null).department())
+                .isEqualTo("학부대학운영팀");
     }
 }

@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -49,7 +50,10 @@ public class InternalSeriesController {
             @Schema(description = "계열 이름. 비우면 그대로", example = "복수전공·부전공 신청 안내") String name,
             @Schema(description = "예보 기준점. TERM_START(학기 시작) 또는 TERM_END(학기 끝). null이면 지움", example = "TERM_END")
             SeriesAnchor anchor,
-            @Schema(description = "시드로 쓸지", example = "true") @NotNull(message = "필수 값입니다.") Boolean seed) {
+            @Schema(description = "시드로 쓸지", example = "true") @NotNull(message = "필수 값입니다.") Boolean seed,
+            @Schema(description = "계열 부서(예보 상세의 department). 생략하거나 비우면 그대로. 표시만 바뀌고 추천 대상은 계열 안 공지의 게시 사이트로 정한다",
+                    example = "학부대학운영팀", maxLength = 100)
+            @Size(max = 100, message = "100자 이하로 입력해 주세요.") String department) {
     }
 
     @Operation(summary = "계열 판별 일괄 실행",
@@ -84,10 +88,11 @@ public class InternalSeriesController {
         return new MergeResponse(seriesAdminService.merge(id, request.from()));
     }
 
-    @Operation(summary = "시드 지정", description = "계열에 이름과 기준점을 붙이고 시드로 지정하거나 해제한다.",
+    @Operation(summary = "시드 지정", description = "계열에 이름과 기준점을 붙이고 시드로 지정하거나 해제한다. department를 주면 계열 부서도 바꾼다.",
             security = @SecurityRequirement(name = OpenApiConfig.ADMIN_KEY))
     @PutMapping("/{id}")
     public SeriesAdminService.SeriesSummary curate(@PathVariable Long id, @Valid @RequestBody CurateRequest request) {
-        return seriesAdminService.curate(id, request.name(), request.anchor(), request.seed());
+        return seriesAdminService.curate(id, request.name(), request.anchor(), request.seed(),
+                request.department());
     }
 }
