@@ -82,8 +82,10 @@ public class ForecastService {
             RecommendedItem item = new RecommendedItem(series.getId(), series.getName(), category,
                     prediction.expectedFrom(), prediction.expectedTo(), prediction.confidence(),
                     prediction.past().size());
-            all.add(item);
             SeriesFollow follow = followsBySeries.get(series.getId());
+            if (normalizedQuery != null || follow != null || matchesDepartment(series, rows, device, sourcesById)) {
+                all.add(item);
+            }
             if (follow != null) {
                 following.add(new FollowingItem(series.getId(), series.getName(), category,
                         prediction.expectedFrom(), prediction.expectedTo(), prediction.confidence(),

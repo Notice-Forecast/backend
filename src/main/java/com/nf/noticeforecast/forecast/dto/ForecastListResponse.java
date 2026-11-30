@@ -14,8 +14,9 @@ public record ForecastListResponse(
         List<FollowingItem> following,
         @Schema(description = "추천 예보 계열(구독 중인 계열 제외). q가 있으면 검색 결과", requiredMode = Schema.RequiredMode.REQUIRED)
         List<RecommendedItem> recommended,
-        @Schema(description = "모든 예보 계열(구독 중인 계열 포함, 추천 기간 제한 없음). 예상 시작일 빠른 순, 날짜가 없으면 맨 뒤. "
-                + "q가 있으면 검색 결과만 (11/30)", requiredMode = Schema.RequiredMode.REQUIRED)
+        @Schema(description = "내가 볼 수 있는 예보 계열 전체. 학교 계열과 내 주전공·추가 전공 학과 계열만 담고 다른 학과 계열은 뺀다(12/1). "
+                + "구독 중인 계열은 학과와 상관없이 포함하고, 추천의 45일 제한·자격 거르기는 없다. 예상 시작일 빠른 순, 날짜가 없으면 맨 뒤. "
+                + "q가 있으면 학과와 상관없이 검색 결과만 (11/30)", requiredMode = Schema.RequiredMode.REQUIRED)
         List<RecommendedItem> all
 ) {
     public record FollowingItem(

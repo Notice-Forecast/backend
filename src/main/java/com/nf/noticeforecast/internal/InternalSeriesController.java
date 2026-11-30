@@ -4,6 +4,7 @@ import com.nf.noticeforecast.config.OpenApiConfig;
 import com.nf.noticeforecast.forecast.SeriesAdminService;
 import com.nf.noticeforecast.forecast.SeriesAnchor;
 import com.nf.noticeforecast.forecast.SeriesLinker;
+import com.nf.noticeforecast.notice.NoticeCategory;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -53,7 +54,10 @@ public class InternalSeriesController {
             @Schema(description = "시드로 쓸지", example = "true") @NotNull(message = "필수 값입니다.") Boolean seed,
             @Schema(description = "계열 부서(예보 상세의 department). 생략하거나 비우면 그대로. 표시만 바뀌고 추천 대상은 계열 안 공지의 게시 사이트로 정한다",
                     example = "학부대학운영팀", maxLength = 100)
-            @Size(max = 100, message = "100자 이하로 입력해 주세요.") String department) {
+            @Size(max = 100, message = "100자 이하로 입력해 주세요.") String department,
+            @Schema(description = "계열 분류(예보 목록·상세의 category). 생략하면 그대로. 표시만 바뀌고 추천·전체 목록 대상은 계열 안 공지의 게시 사이트로 정한다",
+                    example = "ACADEMIC")
+            NoticeCategory category) {
     }
 
     @Operation(summary = "계열 판별 일괄 실행",
@@ -88,11 +92,11 @@ public class InternalSeriesController {
         return new MergeResponse(seriesAdminService.merge(id, request.from()));
     }
 
-    @Operation(summary = "시드 지정", description = "계열에 이름과 기준점을 붙이고 시드로 지정하거나 해제한다. department를 주면 계열 부서도 바꾼다.",
+    @Operation(summary = "시드 지정", description = "계열에 이름과 기준점을 붙이고 시드로 지정하거나 해제한다. department·category를 주면 계열 부서·분류도 바꾼다.",
             security = @SecurityRequirement(name = OpenApiConfig.ADMIN_KEY))
     @PutMapping("/{id}")
     public SeriesAdminService.SeriesSummary curate(@PathVariable Long id, @Valid @RequestBody CurateRequest request) {
         return seriesAdminService.curate(id, request.name(), request.anchor(), request.seed(),
-                request.department());
+                request.department(), request.category());
     }
 }

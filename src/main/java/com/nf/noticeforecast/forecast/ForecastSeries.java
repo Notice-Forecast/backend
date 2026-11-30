@@ -1,5 +1,6 @@
 package com.nf.noticeforecast.forecast;
 
+import com.nf.noticeforecast.notice.NoticeCategory;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -73,6 +74,13 @@ public class ForecastSeries {
         }
         String stripped = department.strip();
         this.department = stripped.length() > 100 ? stripped.substring(0, 100) : stripped;
+    }
+
+    /** 첫 글 사이트로 정해진 계열 분류를 사람이 고친다. null이면 그대로 둔다(12/1 결정). */
+    public void relabelCategory(NoticeCategory category) {
+        if (category != null) {
+            this.category = category.name();
+        }
     }
 
     public static ForecastSeries startFrom(String normalizedTitle, String fallbackTitle, String department,
