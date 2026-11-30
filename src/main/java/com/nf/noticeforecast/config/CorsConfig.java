@@ -35,7 +35,8 @@ public class CorsConfig implements WebMvcConfigurer {
                 .allowedOrigins(origins.toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("Content-Type", "Authorization", "Accept", "X-Device-Id", "X-Admin-Key")
-                .exposedHeaders("X-Device-Id")
+                // Retry-After는 CORS 기본 노출 헤더가 아니라서 적지 않으면 프론트가 읽지 못한다.
+                .exposedHeaders("X-Device-Id", "Retry-After")
                 .maxAge(3600);
     }
 }
