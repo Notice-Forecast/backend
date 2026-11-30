@@ -40,6 +40,18 @@ public class PushDispatcher {
         if (!enabled(device, payload.type())) {
             return Delivery.SKIPPED_SETTING;
         }
+        return send(device, payload, seriesId, revision, simulated);
+    }
+
+    /** 새 공지 알림. 안내형이면 alertInfoNotice, 신청형·종류 모름이면 alertNewNotice를 본다(11/30). */
+    public Delivery dispatchNewNotice(Device device, PushPayload payload, boolean info) {
+        if (!(info ? device.isAlertInfoNotice() : device.isAlertNewNotice())) {
+            return Delivery.SKIPPED_SETTING;
+        }
+        return send(device, payload, null, 0, false);
+    }
+
+    private Delivery send(Device device, PushPayload payload, Long seriesId, int revision, boolean simulated) {
         long noticeId = payload.noticeId() == null ? PushLog.NONE : payload.noticeId();
         long series = seriesId == null ? PushLog.NONE : seriesId;
         if (pushLogRepository.existsByDeviceIdAndTypeAndNoticeIdAndSeriesIdAndRevision(device.getId(),
@@ -89,8 +101,7 @@ public class PushDispatcher {
             case PREP_START -> device.isAlertPrepStart();
             case NOTICE_CHANGED -> device.isAlertNoticeChanged();
             case DEADLINE -> device.isAlertDeadline();
-            // 예보 알림은 계열 구독(notify)으로 켜고 끈다.
-            case SERIES_POSTED -> true;
+            case SERIES_POSTED -> device.isAlertSeriesPosted();
         };
     }
 }

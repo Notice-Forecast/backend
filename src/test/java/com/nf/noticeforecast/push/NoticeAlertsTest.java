@@ -2,6 +2,7 @@ package com.nf.noticeforecast.push;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -119,16 +120,21 @@ class NoticeAlertsTest {
         when(sources.findById(1L)).thenReturn(Optional.of(NoticeSource.of("가톨릭대학교", "https://www.catholic.ac.kr",
                 "/ko/campuslife/notice.do", SourceKind.UNIVERSITY)));
         when(statuses.findAllByNoticeId(10L)).thenReturn(List.of());
-        when(dispatcher.dispatch(any(), any(), isNull(), anyInt())).thenReturn(PushDispatcher.Delivery.SENT);
+        when(dispatcher.dispatchNewNotice(any(), any(), anyBoolean())).thenReturn(PushDispatcher.Delivery.SENT);
 
         Card csieOnly = card(new CardCondition("DEPARTMENT", "IN", List.of("컴퓨터정보공학부"), "근거", "본문"));
         alerts.sendNewNotice(notice(NOW.minusSeconds(3_600), null, false, csieOnly));
-        verify(dispatcher).dispatch(eq(match), any(), isNull(), eq(0));
-        verify(dispatcher, never()).dispatch(eq(other), any(), any(), anyInt());
-        verify(dispatcher, never()).dispatch(eq(noFilter), any(), any(), anyInt());
+        verify(dispatcher).dispatchNewNotice(eq(match), any(), eq(false));
+        verify(dispatcher, never()).dispatchNewNotice(eq(other), any(), anyBoolean());
+        verify(dispatcher, never()).dispatchNewNotice(eq(noFilter), any(), anyBoolean());
 
         alerts.sendNewNotice(notice(NOW.minusSeconds(3_600 * 49), null, false, csieOnly));
-        verify(dispatcher, org.mockito.Mockito.times(1)).dispatch(eq(match), any(), isNull(), eq(0));
+        verify(dispatcher, org.mockito.Mockito.times(1)).dispatchNewNotice(eq(match), any(), anyBoolean());
+
+        Card info = new Card("홈페이지 접속 중단 안내", true, List.of(), List.of(), List.of(), null,
+                "INFO", "GENERAL", null);
+        alerts.sendNewNotice(notice(NOW.minusSeconds(3_600), null, false, info));
+        verify(dispatcher).dispatchNewNotice(eq(match), any(), eq(true));
     }
 
     @Test
@@ -153,17 +159,17 @@ class NoticeAlertsTest {
                 "/ko/campuslife/notice.do", SourceKind.UNIVERSITY)));
         when(statuses.findAllByNoticeId(10L)).thenReturn(List.of());
         when(statuses.findAllByNoticeIdAndStatus(10L, "PLANNED")).thenReturn(List.of());
-        when(dispatcher.dispatch(any(), any(), isNull(), anyInt())).thenReturn(PushDispatcher.Delivery.SENT);
+        when(dispatcher.dispatchNewNotice(any(), any(), anyBoolean())).thenReturn(PushDispatcher.Delivery.SENT);
 
         List<com.nf.noticeforecast.notice.CardDiff.CardChange> condChange = List.of(
                 new com.nf.noticeforecast.notice.CardDiff.CardChange("CONDITIONS", "old", "new"));
         Notice openOld = notice(NOW.minusSeconds(86_400L * 3), NOW.plusSeconds(86_400L), false, card());
         alerts.onCardSaved(openOld, condChange);
-        verify(dispatcher, org.mockito.Mockito.times(1)).dispatch(eq(match), any(), isNull(), eq(0));
+        verify(dispatcher, org.mockito.Mockito.times(1)).dispatchNewNotice(eq(match), any(), anyBoolean());
 
         Notice closedOld = notice(NOW.minusSeconds(86_400L * 3), NOW.minusSeconds(3_600), false, card());
         alerts.onCardSaved(closedOld, condChange);
-        verify(dispatcher, org.mockito.Mockito.times(1)).dispatch(eq(match), any(), isNull(), eq(0));
+        verify(dispatcher, org.mockito.Mockito.times(1)).dispatchNewNotice(eq(match), any(), anyBoolean());
     }
 
     @Test

@@ -56,7 +56,8 @@ public class DeviceService {
     public DeviceResponse updateSettings(String deviceId, DeviceSettingsRequest request) {
         Device device = find(deviceId);
         var alerts = request.alertSettings();
-        device.updateAlerts(alerts.newNotice(), alerts.prepStart(), alerts.noticeChanged(), alerts.deadline());
+        device.updateAlerts(alerts.newNotice(), alerts.prepStart(), alerts.noticeChanged(), alerts.deadline(),
+                alerts.infoNotice(), alerts.seriesPosted());
         var filter = request.matchFilter().normalized();
         device.updateMatchFilter(filter.department(), filter.extraDepartments(), filter.grade(),
                 filter.enrollmentStatus());
