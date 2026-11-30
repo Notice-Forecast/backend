@@ -28,6 +28,23 @@ class FixedWindowRateLimiterTest {
         assertThat(limiter.tryAcquire("a")).isTrue();
     }
 
+    @Test
+    void 다음_분까지_남은_초를_올림해서_알려준다() {
+        assertThat(limiter.secondsUntilReset()).isEqualTo(60);
+        clock.now = clock.now.plusMillis(15_200);
+        assertThat(limiter.secondsUntilReset()).isEqualTo(45);
+        clock.now = Instant.parse("2026-11-26T00:00:59.999Z");
+        assertThat(limiter.secondsUntilReset()).isEqualTo(1);
+    }
+
+    @Test
+    void 막힌_뒤_분이_바뀌면_60초가_아니라_1초로_알린다() {
+        clock.now = Instant.parse("2026-11-26T00:00:59.900Z");
+        limiter.tryAcquire("a");
+        clock.now = Instant.parse("2026-11-26T00:01:00.100Z");
+        assertThat(limiter.secondsUntilReset()).isEqualTo(1);
+    }
+
     private static class MutableClock extends Clock {
         private Instant now = Instant.parse("2026-11-26T00:00:00Z");
 

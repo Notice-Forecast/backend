@@ -1,8 +1,6 @@
 package com.nf.noticeforecast.global.ratelimit;
 
 import com.nf.noticeforecast.device.CurrentDeviceArgumentResolver;
-import com.nf.noticeforecast.global.error.BusinessException;
-import com.nf.noticeforecast.global.error.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
@@ -41,7 +39,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
     private void check(FixedWindowRateLimiter limiter, String key) {
         if (!limiter.tryAcquire(key)) {
-            throw new BusinessException(ErrorCode.RATE_LIMITED);
+            throw new RateLimitedException(limiter.secondsUntilReset());
         }
     }
 
