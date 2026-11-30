@@ -13,7 +13,10 @@ public record ForecastListResponse(
         @Schema(description = "내가 구독 중인 예보 계열", requiredMode = Schema.RequiredMode.REQUIRED)
         List<FollowingItem> following,
         @Schema(description = "추천 예보 계열(구독 중인 계열 제외). q가 있으면 검색 결과", requiredMode = Schema.RequiredMode.REQUIRED)
-        List<RecommendedItem> recommended
+        List<RecommendedItem> recommended,
+        @Schema(description = "모든 예보 계열(구독 중인 계열 포함, 추천 기간 제한 없음). 예상 시작일 빠른 순, 날짜가 없으면 맨 뒤. "
+                + "q가 있으면 검색 결과만 (11/30)", requiredMode = Schema.RequiredMode.REQUIRED)
+        List<RecommendedItem> all
 ) {
     public record FollowingItem(
             @Schema(example = "12", requiredMode = Schema.RequiredMode.REQUIRED) Long seriesId,
