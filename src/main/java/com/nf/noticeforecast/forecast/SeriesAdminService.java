@@ -95,9 +95,10 @@ public class SeriesAdminService {
     }
 
     @Transactional
-    public SeriesSummary curate(Long id, String name, SeriesAnchor anchor, boolean seed) {
+    public SeriesSummary curate(Long id, String name, SeriesAnchor anchor, boolean seed, String department) {
         ForecastSeries series = find(id);
         series.curate(name, anchor, seed);
+        series.relabelDepartment(department);
         NoticeRepository.SeriesStats stats = noticeRepository.summarizeSeries(id);
         return summary(series, stats == null ? 0 : stats.rounds(),
                 stats == null ? null : stats.firstPostedAt(),
