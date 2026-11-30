@@ -57,7 +57,7 @@ public class ForecastService {
         String normalizedQuery = query == null || query.isBlank() ? null : normalizeQuery(query);
         List<ForecastSeries> seeds = seriesRepository.findAllBySeedTrueOrderByIdAsc();
         if (seeds.isEmpty()) {
-            return new ForecastListResponse(List.of(), List.of());
+            return new ForecastListResponse(List.of(), List.of(), List.of());
         }
         List<Long> seedIds = seeds.stream().map(ForecastSeries::getId).toList();
         Map<Long, List<ForecastNoticeRow>> noticesBySeries = noticeRepository.findForecastNoticesBySeriesIds(seedIds)
@@ -71,6 +71,7 @@ public class ForecastService {
 
         List<FollowingItem> following = new ArrayList<>();
         List<RecommendedItem> recommended = new ArrayList<>();
+        List<RecommendedItem> all = new ArrayList<>();
         for (ForecastSeries series : seeds) {
             if (normalizedQuery != null && !normalizeQuery(series.getName()).contains(normalizedQuery)) {
                 continue;
@@ -78,6 +79,10 @@ public class ForecastService {
             List<ForecastNoticeRow> rows = noticesBySeries.getOrDefault(series.getId(), List.of());
             ForecastCalculator.Prediction prediction = ForecastCalculator.predict(series.getAnchor(), rows, terms, today);
             NoticeCategory category = parseCategory(series.getCategory());
+            RecommendedItem item = new RecommendedItem(series.getId(), series.getName(), category,
+                    prediction.expectedFrom(), prediction.expectedTo(), prediction.confidence(),
+                    prediction.past().size());
+            all.add(item);
             SeriesFollow follow = followsBySeries.get(series.getId());
             if (follow != null) {
                 following.add(new FollowingItem(series.getId(), series.getName(), category,
@@ -86,16 +91,16 @@ public class ForecastService {
             } else if (normalizedQuery != null
                     || (withinRecommendWindow(prediction.expectedFrom(), today)
                             && isRecommended(series, rows, device, sourcesById))) {
-                recommended.add(new RecommendedItem(series.getId(), series.getName(), category,
-                        prediction.expectedFrom(), prediction.expectedTo(), prediction.confidence(),
-                        prediction.past().size()));
+                recommended.add(item);
             }
         }
         following.sort(Comparator.comparing(FollowingItem::expectedFrom, NULLS_LAST)
                 .thenComparing(FollowingItem::seriesId));
-        recommended.sort(Comparator.comparing(RecommendedItem::expectedFrom, NULLS_LAST)
-                .thenComparing(RecommendedItem::seriesId));
-        return new ForecastListResponse(following, recommended);
+        Comparator<RecommendedItem> byExpectedFrom = Comparator.comparing(RecommendedItem::expectedFrom, NULLS_LAST)
+                .thenComparing(RecommendedItem::seriesId);
+        recommended.sort(byExpectedFrom);
+        all.sort(byExpectedFrom);
+        return new ForecastListResponse(following, recommended, all);
     }
 
     @Transactional(readOnly = true)

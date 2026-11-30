@@ -103,6 +103,11 @@ class ForecastServiceTest {
 
         assertThat(response.following()).extracting(ForecastListResponse.FollowingItem::seriesId).containsExactly(1L);
         assertThat(response.recommended()).extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(2L);
+        // 구독 중(1)과 다른 학과 계열(3)도 전체 목록에 들어간다. 2·3은 12/10, 1은 이번 학기 시기가 지나 다음 학기로 예상
+        assertThat(response.all()).extracting(ForecastListResponse.RecommendedItem::seriesId)
+                .containsExactly(2L, 3L, 1L);
+        assertThat(response.all()).extracting(ForecastListResponse.RecommendedItem::expectedFrom)
+                .isSortedAccordingTo(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()));
     }
 
     @Test
@@ -119,9 +124,11 @@ class ForecastServiceTest {
 
         ForecastListResponse list = service.list(device("컴퓨터정보공학부"), null);
         assertThat(list.recommended()).extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(1L);
+        assertThat(list.all()).extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(1L, 2L);
 
         ForecastListResponse searched = service.list(device("컴퓨터정보공학부"), "장학조교");
         assertThat(searched.recommended()).extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(2L);
+        assertThat(searched.all()).extracting(ForecastListResponse.RecommendedItem::seriesId).containsExactly(2L);
     }
 
     @Test
