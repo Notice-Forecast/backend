@@ -138,7 +138,7 @@ class NoticeAlertsTest {
     }
 
     @Test
-    void 게시_3일_지난_공지도_자격_조건이_바뀌면_마감_전에는_새로_해당한_기기에_새_공지를_보낸다() {
+    void 게시_3일_지난_공지도_자격_조건이_바뀌면_마감_전에는_새로_해당한_기기에만_새_공지를_보낸다() {
         PushDispatcher dispatcher = mock(PushDispatcher.class);
         DeviceRepository devices = mock(DeviceRepository.class);
         PushSubscriptionRepository subscriptions = mock(PushSubscriptionRepository.class);
@@ -163,12 +163,19 @@ class NoticeAlertsTest {
 
         List<com.nf.noticeforecast.notice.CardDiff.CardChange> condChange = List.of(
                 new com.nf.noticeforecast.notice.CardDiff.CardChange("CONDITIONS", "old", "new"));
+        Card bizOnly = card(new CardCondition("DEPARTMENT", "IN", List.of("경영학과"), "근거", "본문"));
+        Card enrolledOnly = card(new CardCondition("ENROLLMENT_STATUS", "IN", List.of("ENROLLED"), "근거", "본문"));
+
         Notice openOld = notice(NOW.minusSeconds(86_400L * 3), NOW.plusSeconds(86_400L), false, card());
-        alerts.onCardSaved(openOld, condChange);
+        alerts.onCardSaved(openOld, condChange, bizOnly);
+        verify(dispatcher, org.mockito.Mockito.times(1)).dispatchNewNotice(eq(match), any(), anyBoolean());
+
+        // 이전 카드로도 해당하던 기기는 다시 받지 않는다(재추출로 조건이 다르게 정리된 경우)
+        alerts.onCardSaved(openOld, condChange, enrolledOnly);
         verify(dispatcher, org.mockito.Mockito.times(1)).dispatchNewNotice(eq(match), any(), anyBoolean());
 
         Notice closedOld = notice(NOW.minusSeconds(86_400L * 3), NOW.minusSeconds(3_600), false, card());
-        alerts.onCardSaved(closedOld, condChange);
+        alerts.onCardSaved(closedOld, condChange, bizOnly);
         verify(dispatcher, org.mockito.Mockito.times(1)).dispatchNewNotice(eq(match), any(), anyBoolean());
     }
 

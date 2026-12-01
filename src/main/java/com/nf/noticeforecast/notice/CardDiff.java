@@ -18,8 +18,10 @@ import java.util.stream.Collectors;
  * 이전 카드와 새 카드를 비교해 바뀐 항목을 찾는다(CLAUDE.md 8.4).
  * <ul>
  *   <li>일정은 신청 시작·마감, 서류 제출, 행사 날짜를 종류(schedule.type)별로 비교한다. AI_SUGGESTED·RULE 날짜인
- *   준비 시작(PREP_START)은 변경으로 보지 않는다.</li>
- *   <li>자격 조건은 근거 문장과 순서를 빼고 field·op·values만 비교한다. FREE_TEXT·SELF_CHOICE는 개수만 비교한다.</li>
+ *   준비 시작(PREP_START)은 변경으로 보지 않는다. 행사(EVENT)는 가장 이른 날짜만 비교한다. AI가 "1/6, 1/7"과
+ *   "1/6~1/7"처럼 같은 행사를 나누거나 묶어도 변경으로 보지 않기 위해서다(12/1 결정).</li>
+ *   <li>자격 조건은 근거 문장과 순서를 빼고 field·op·values만 비교한다. FREE_TEXT·SELF_CHOICE는 판정할 수 없는 조건이라
+ *   비교하지 않는다(12/1 결정, 재추출마다 개수가 흔들려서).</li>
  *   <li>서류는 이름이 재추출마다 조금씩 달라질 수 있어 종류(type)와 개수만 비교한다.</li>
  * </ul>
  * AI 재추출로 표현만 달라진 것을 변경으로 알리지 않기 위해서다.
@@ -29,7 +31,8 @@ public final class CardDiff {
     public static final String CONDITIONS = "CONDITIONS";
     public static final String DOCUMENTS = "DOCUMENTS";
     static final List<String> COMPARED_SCHEDULE_TYPES = List.of("APPLY_START", "APPLY_END", "DOCUMENT", "EVENT");
-    private static final Set<String> COUNT_ONLY_FIELDS = Set.of("FREE_TEXT", "SELF_CHOICE");
+    static final String EVENT = "EVENT";
+    private static final Set<String> IGNORED_CONDITION_FIELDS = Set.of("FREE_TEXT", "SELF_CHOICE");
 
     public record CardChange(String field, String before, String after) {
     }
@@ -72,7 +75,7 @@ public final class CardDiff {
     }
 
     /**
-     * 같은 종류가 여러 개면(서류 마감이 둘 등) 날짜를 정렬해 쉼표로 잇는다. 없으면 null.
+     * 같은 종류가 여러 개면(서류 마감이 둘 등) 날짜를 정렬해 쉼표로 잇는다. 행사(EVENT)는 가장 이른 날짜 하나만 쓴다. 없으면 null.
      * 출처(source)로는 거르지 않는다. AI가 같은 마감에 출처만 다르게 붙여도 "마감이 빠졌어요"가 되지 않게 하려는 것이다.
      * AI 제안·규칙 날짜는 PREP_START뿐이고 PREP_START는 비교 대상 종류에 없다.
      */
@@ -84,7 +87,10 @@ public final class CardDiff {
                 .map(CardDiff::normalizeAt)
                 .sorted()
                 .toList();
-        return values.isEmpty() ? null : String.join(", ", values);
+        if (values.isEmpty()) {
+            return null;
+        }
+        return EVENT.equals(type) ? values.getFirst() : String.join(", ", values);
     }
 
     /** 같은 시각을 +09:00·Z 등 다르게 적어도 같게 보이도록 한국 시간 +09:00 형식으로 맞춘다. 날짜만 있으면 그대로. */
@@ -104,17 +110,11 @@ public final class CardDiff {
     static String conditionsValue(Card card) {
         List<String> parts = new ArrayList<>();
         for (CardCondition condition : card.conditions()) {
-            if (!COUNT_ONLY_FIELDS.contains(condition.field())) {
+            if (!IGNORED_CONDITION_FIELDS.contains(condition.field())) {
                 parts.add(condition.field() + " " + condition.op() + " " + condition.values().stream()
                         .map(value -> "DEPARTMENT".equals(condition.field()) ? DepartmentNames.normalize(value) : value)
                         .sorted()
                         .collect(Collectors.joining(",")));
-            }
-        }
-        for (String field : COUNT_ONLY_FIELDS.stream().sorted().toList()) {
-            long count = card.conditions().stream().filter(c -> field.equals(c.field())).count();
-            if (count > 0) {
-                parts.add(field + " x" + count);
             }
         }
         return parts.isEmpty() ? null : parts.stream().sorted().collect(Collectors.joining("; "));
