@@ -17,6 +17,7 @@ import com.nf.noticeforecast.notice.Notice;
 import com.nf.noticeforecast.notice.NoticeChangeRepository;
 import com.nf.noticeforecast.notice.NoticeRepository;
 import com.nf.noticeforecast.push.NoticeAlerts;
+import com.nf.noticeforecast.push.PushLogRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -31,6 +32,7 @@ class ExtractionServiceTest {
 
     private final NoticeRepository noticeRepository = mock(NoticeRepository.class);
     private final NoticeChangeRepository noticeChangeRepository = mock(NoticeChangeRepository.class);
+    private final PushLogRepository pushLogRepository = mock(PushLogRepository.class);
     private final NoticeAlerts noticeAlerts = mock(NoticeAlerts.class);
     private final CardExtractor extractor = mock(CardExtractor.class);
     private final AttachmentCollector attachmentCollector = mock(AttachmentCollector.class);
@@ -39,7 +41,7 @@ class ExtractionServiceTest {
     private ExtractionService service() {
         PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
         when(txManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        return new ExtractionService(noticeRepository, noticeChangeRepository, noticeAlerts, extractor,
+        return new ExtractionService(noticeRepository, noticeChangeRepository, pushLogRepository, noticeAlerts, extractor,
                 attachmentCollector, llmProperties, new TransactionTemplate(txManager),
                 new ExtractionWindow(mock(com.nf.noticeforecast.forecast.TermCalendarRepository.class)),
                 new com.nf.noticeforecast.notice.DepartmentDirectory(
@@ -291,5 +293,67 @@ class ExtractionServiceTest {
         assertThat(report.extracted()).isEqualTo(1);
         assertThat(n2.getExtractionStatus()).isEqualTo(ExtractionStatus.DONE);
         verify(noticeRepository).save(eq(n2));
+    }
+
+    @Test
+    void 가상_변경_상태에서_재추출되면_가상_변경과_알림_기록을_함께_지운다() {
+        Notice notice = doneNotice(10L);
+        Card simulatedCard = new Card("요약", true, List.of(),
+                List.of(new com.nf.noticeforecast.extract.card.ScheduleItem(
+                        "APPLY_END", "신청 마감", "2026-11-30", true, "NOTICE")),
+                List.of(), null);
+        notice.applySimulatedCard(simulatedCard, Instant.parse("2026-11-29T15:00:00Z"), true,
+                Instant.parse("2026-11-28T00:00:00Z"));
+        assertThat(notice.isSimulated()).isTrue();
+        assertThat(notice.getRevision()).isEqualTo(2);
+
+        Card recrawled = new Card("새 요약", true, List.of(),
+                List.of(new com.nf.noticeforecast.extract.card.ScheduleItem(
+                        "APPLY_END", "신청 마감", "2026-12-05", true, "NOTICE")),
+                List.of(), null);
+        when(noticeRepository.findById(10L)).thenReturn(Optional.of(notice));
+        when(extractor.extract(any(), any())).thenReturn(new CardExtractor.Extracted(
+                recrawled, new CardExtractor.Deadline(Instant.parse("2026-12-04T15:00:00Z"), true), "haiku", 1));
+
+        service().reExtract(10L);
+
+        assertThat(notice.isSimulated()).isFalse();
+        assertThat(notice.getRevision()).isEqualTo(2);
+        verify(noticeChangeRepository).deleteAllByNoticeIdAndSimulatedTrue(10L);
+        verify(pushLogRepository).deleteAllByNoticeIdAndSimulatedTrue(10L);
+        verify(noticeAlerts).onCardSaved(eq(notice), any(), any());
+    }
+
+    @Test
+    void 가상_변경_상태에서_원문_확인_필요가_되면_원본_상태로_돌리고_가상_기록을_지운다() {
+        Notice notice = doneNotice(11L);
+        Instant originalDeadline = notice.getDeadlineAt();
+        boolean originalAllDay = notice.isDeadlineAllDay();
+        Card simulatedCard = new Card("요약", true, List.of(),
+                List.of(new com.nf.noticeforecast.extract.card.ScheduleItem(
+                        "APPLY_END", "신청 마감", "2026-11-30", true, "NOTICE")),
+                List.of(), null);
+        notice.applySimulatedCard(simulatedCard, Instant.parse("2026-11-29T15:00:00Z"), true,
+                Instant.parse("2026-11-28T00:00:00Z"));
+        assertThat(notice.isSimulated()).isTrue();
+        assertThat(notice.getRevision()).isEqualTo(2);
+        assertThat(notice.getChangeSummary()).isNotNull();
+        assertThat(notice.getDeadlineAt()).isEqualTo(Instant.parse("2026-11-29T15:00:00Z"));
+        assertThat(notice.isDeadlineAllDay()).isTrue();
+
+        when(noticeRepository.findById(11L)).thenReturn(Optional.of(notice));
+        when(extractor.extract(any(), any())).thenReturn(
+                new CardExtractor.Rejected(List.of("읽을 수 없음"), 1, ExtractionReason.IMAGE_ONLY));
+
+        service().reExtract(11L);
+
+        assertThat(notice.isSimulated()).isFalse();
+        assertThat(notice.getExtractionStatus()).isEqualTo(ExtractionStatus.NEEDS_ORIGINAL);
+        assertThat(notice.getRevision()).isEqualTo(1);
+        assertThat(notice.getChangeSummary()).isNull();
+        assertThat(notice.getDeadlineAt()).isEqualTo(originalDeadline);
+        assertThat(notice.isDeadlineAllDay()).isEqualTo(originalAllDay);
+        verify(noticeChangeRepository).deleteAllByNoticeIdAndSimulatedTrue(11L);
+        verify(pushLogRepository).deleteAllByNoticeIdAndSimulatedTrue(11L);
     }
 }

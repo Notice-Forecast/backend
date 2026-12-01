@@ -339,6 +339,12 @@ public class Notice {
 
     /** 카드는 null로 두고, 제목에서 읽은 마감(deadline_at)은 그대로 둔다(CLAUDE.md 8.1). */
     public void markNeedsOriginal(ExtractionReason reason, Instant now) {
+        if (this.simulated) {
+            this.revision = originalRevisionOrCurrent();
+            this.changeSummary = this.originalChangeSummary;
+            this.deadlineAt = this.originalDeadlineAt;
+            this.deadlineAllDay = this.originalDeadlineAllDay;
+        }
         this.card = null;
         this.extractionStatus = ExtractionStatus.NEEDS_ORIGINAL.name();
         this.extractionReason = reason.name();
