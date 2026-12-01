@@ -68,7 +68,11 @@ public record NoticeDetailResponse(
             @Schema(nullable = true, description = "카드 추출에 사용한 LLM 모델. 추출 전·원문 확인 필요·기존 기록은 null",
                     example = "claude-haiku-5-5", requiredMode = Schema.RequiredMode.REQUIRED) String model,
             @Schema(description = "텍스트를 읽어 AI 추출에 넣은 첨부 파일 이름 목록",
-                    requiredMode = Schema.RequiredMode.REQUIRED) List<String> readAttachments
+                    requiredMode = Schema.RequiredMode.REQUIRED) List<String> readAttachments,
+            @Schema(nullable = true,
+                    description = "개인정보를 가린 공지 본문 미리보기(최대 400자). 'AI가 읽은 과정' 스캔 표시용. 본문이 없거나 명단성 공지는 null",
+                    example = "2026학년도 겨울 계절학기 수강신청을 아래와 같이 안내합니다...",
+                    requiredMode = Schema.RequiredMode.REQUIRED) String bodyPreview
     ) {
     }
 
