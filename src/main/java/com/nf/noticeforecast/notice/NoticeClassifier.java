@@ -56,13 +56,14 @@ public final class NoticeClassifier {
     static Instant closesAt(String kind, Card card, Instant postedAt, Instant deadlineAt, boolean deadlineAllDay) {
         Instant deadlineEnd = deadlineAt == null ? null
                 : deadlineAllDay ? deadlineAt.plus(Duration.ofDays(1)) : deadlineAt;
-        if (Card.APPLY.equals(kind)) {
-            return deadlineEnd;
-        }
         Optional<Instant> latest = card == null ? Optional.empty() : card.schedule().stream()
+                .filter(item -> item != null && !"PREP_START".equals(item.type()))
                 .map(NoticeClassifier::endOf)
                 .filter(Objects::nonNull)
                 .max(Instant::compareTo);
+        if (Card.APPLY.equals(kind)) {
+            return deadlineEnd != null ? deadlineEnd : latest.orElse(null);
+        }
         if (latest.isPresent()) {
             return latest.get();
         }

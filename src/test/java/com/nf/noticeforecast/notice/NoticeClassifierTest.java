@@ -40,7 +40,7 @@ class NoticeClassifierTest {
     }
 
     @Test
-    void 신청형은_마감에_닫히고_마감이_없으면_계속_열린다() {
+    void 신청형은_마감에_닫히고_마감이_없으면_가장_늦은_일정에_닫히며_일정도_없으면_계속_열린다() {
         Instant deadline = Instant.parse("2026-11-30T09:00:00Z");
         Instant allDayDeadline = Instant.parse("2026-11-29T15:00:00Z"); // 11/30 00:00 KST
 
@@ -48,6 +48,12 @@ class NoticeClassifierTest {
         assertThat(NoticeClassifier.closesAt("APPLY", null, POSTED, allDayDeadline, true))
                 .isEqualTo(Instant.parse("2026-11-30T15:00:00Z"));
         assertThat(NoticeClassifier.closesAt("APPLY", null, POSTED, null, false)).isNull();
+
+        Card eventOnly = card("APPLY", "EVENT",
+                new ScheduleItem("EVENT", "초청세미나", "2026-11-10T17:00:00+09:00", false, "NOTICE"));
+        assertThat(NoticeClassifier.closesAt("APPLY", eventOnly, POSTED, null, false))
+                .isEqualTo(Instant.parse("2026-11-10T08:00:00Z"));
+        assertThat(NoticeClassifier.closesAt("APPLY", card("APPLY", "EVENT"), POSTED, null, false)).isNull();
     }
 
     @Test
