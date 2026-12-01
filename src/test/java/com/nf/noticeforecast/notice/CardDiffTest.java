@@ -60,7 +60,32 @@ class CardDiffTest {
     }
 
     @Test
-    void FREE_TEXT는_개수만_보고_학과_이름은_가운뎃점을_무시한다() {
+    void FREE_TEXT와_SELF_CHOICE는_개수가_달라져도_변경이_아니다() {
+        Card before = card(List.of(), List.of(ENROLLED), List.of());
+        Card after = card(List.of(), List.of(ENROLLED,
+                condition("FREE_TEXT", "MANUAL", List.of(), "학교장 추천을 받은 자"),
+                condition("SELF_CHOICE", "MANUAL", List.of(), "참여를 희망하는 자")), List.of());
+
+        assertThat(CardDiff.diff(before, after)).isEmpty();
+        assertThat(CardDiff.diff(after, before)).isEmpty();
+    }
+
+    @Test
+    void 행사는_가장_이른_날짜만_비교해_나누거나_묶어도_변경이_아니다() {
+        Card split = card(List.of(new ScheduleItem("EVENT", "실습 강의(1일차)", "2027-01-06", true, "NOTICE"),
+                new ScheduleItem("EVENT", "실습 강의(2일차)", "2027-01-07", true, "NOTICE")), List.of(), List.of());
+        Card merged = card(List.of(new ScheduleItem("EVENT", "실습 강의(1/6~1/7)", "2027-01-06", true, "NOTICE")),
+                List.of(), List.of());
+        Card postponed = card(List.of(new ScheduleItem("EVENT", "실습 강의(1/8~1/9)", "2027-01-08", true, "NOTICE")),
+                List.of(), List.of());
+
+        assertThat(CardDiff.diff(split, merged)).isEmpty();
+        assertThat(CardDiff.diff(merged, postponed))
+                .containsExactly(new CardChange("EVENT", "2027-01-06", "2027-01-08"));
+    }
+
+    @Test
+    void FREE_TEXT_문구가_달라도_학과_이름은_가운뎃점을_무시한다() {
         Card before = card(List.of(), List.of(condition("FREE_TEXT", "MANUAL", List.of(), "지도교수 승인"),
                 condition("DEPARTMENT", "IN", List.of("공간디자인ㆍ소비자학과"), "학과")), List.of());
         Card after = card(List.of(), List.of(condition("FREE_TEXT", "MANUAL", List.of(), "교수 승인 필요"),

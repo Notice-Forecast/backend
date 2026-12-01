@@ -103,7 +103,7 @@ class ExtractionServiceTest {
         assertThat(done.getRevision()).isEqualTo(revisionBefore);
         assertThat(done.getChangeSummary()).isNull();
         verify(noticeChangeRepository, never()).saveAll(any());
-        verify(noticeAlerts, never()).onCardSaved(any(), any());
+        verify(noticeAlerts, never()).onCardSaved(any(), any(), any());
     }
 
     @Test
@@ -206,7 +206,7 @@ class ExtractionServiceTest {
 
         assertThat(modified.getExtractionStatus()).isEqualTo(ExtractionStatus.PENDING);
         verify(noticeRepository, never()).save(any());
-        verify(noticeAlerts, never()).onCardSaved(any(), any());
+        verify(noticeAlerts, never()).onCardSaved(any(), any(), any());
     }
 
     @Test

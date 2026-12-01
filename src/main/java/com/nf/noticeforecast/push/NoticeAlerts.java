@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -69,24 +70,34 @@ public class NoticeAlerts {
     private final NoticeStatusRepository statusRepository;
     private final Clock clock;
 
-    /** 카드를 저장한 직후에 부른다. 실패해도 카드 저장에는 영향을 주지 않는다. */
-    public void onCardSaved(Notice notice, List<CardDiff.CardChange> changes) {
+    /**
+     * 카드를 저장한 직후에 부른다. 실패해도 카드 저장에는 영향을 주지 않는다.
+     * 자격 조건이 바뀌면 이전 카드로는 해당하지 않았고 새 카드로 해당하게 된 기기에만 게시 48시간 제한 없이
+     * 새 공지 알림을 보낸다(CLAUDE.md 9.2). 원래 해당하던 기기는 재추출 때 다시 받지 않는다(12/1 수정).
+     */
+    public void onCardSaved(Notice notice, List<CardDiff.CardChange> changes, Card previousCard) {
         try {
             if (!changes.isEmpty()) {
                 sendChanged(notice);
             }
             boolean conditionsChanged = changes.stream().anyMatch(c -> CardDiff.CONDITIONS.equals(c.field()));
-            sendNewNotice(notice, conditionsChanged);
+            if (conditionsChanged) {
+                if (previousCard != null) {
+                    sendNewNotice(notice, true, device -> !ServerEligibility.notExcluded(previousCard, device));
+                }
+            } else {
+                sendNewNotice(notice);
+            }
         } catch (RuntimeException e) {
             log.warn("alerts failed for notice {}: {}", notice.getId(), e.toString());
         }
     }
 
     void sendNewNotice(Notice notice) {
-        sendNewNotice(notice, false);
+        sendNewNotice(notice, false, device -> true);
     }
 
-    void sendNewNotice(Notice notice, boolean skipAgeWindow) {
+    private void sendNewNotice(Notice notice, boolean skipAgeWindow, Predicate<Device> extraFilter) {
         Instant now = clock.instant();
         if (notice.getCard() == null
                 || (!skipAgeWindow && notice.getPostedAt().isBefore(now.minus(NEW_NOTICE_WINDOW)))
@@ -104,6 +115,7 @@ public class NoticeAlerts {
         for (Device device : subscribedDevices()) {
             if (device.hasMatchFilter() && !withStatus.contains(device.getId()) && seesSource(device, source)
                     && ServerEligibility.notExcluded(notice.getCard(), device)
+                    && extraFilter.test(device)
                     && !pushLogRepository.existsByDeviceIdAndTypeAndNoticeId(device.getId(),
                             PushType.SERIES_POSTED.name(), notice.getId())
                     && dispatcher.dispatchNewNotice(device, payload, info) == PushDispatcher.Delivery.SENT) {

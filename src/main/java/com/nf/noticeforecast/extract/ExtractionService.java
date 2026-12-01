@@ -3,6 +3,7 @@ package com.nf.noticeforecast.extract;
 import com.nf.noticeforecast.attachment.AttachmentCollector;
 import com.nf.noticeforecast.attachment.AttachmentText;
 import com.nf.noticeforecast.crawl.RobotsPolicy;
+import com.nf.noticeforecast.extract.card.Card;
 import com.nf.noticeforecast.global.error.BusinessException;
 import com.nf.noticeforecast.global.error.ErrorCode;
 import com.nf.noticeforecast.global.error.InvalidFieldException;
@@ -68,7 +69,7 @@ public class ExtractionService {
     public record ReExtractStart(boolean started, boolean running, int candidates, Instant startedAt) {
     }
 
-    private record SavedCard(Notice notice, List<CardDiff.CardChange> changes) {
+    private record SavedCard(Notice notice, List<CardDiff.CardChange> changes, Card previousCard) {
     }
 
     private static ReentrantLock[] createLocks() {
@@ -355,6 +356,7 @@ public class ExtractionService {
                             }
                             return null;
                         }
+                        Card previousCard = fresh.originalCardOrCurrent();
                         List<CardDiff.CardChange> changes = fresh.applyCard(
                                 e.card(),
                                 deadline == null ? null : deadline.at(),
@@ -372,10 +374,10 @@ public class ExtractionService {
                             log.info("notice {} changed (revision {}): {}", fresh.getArticleNo(), fresh.getRevision(),
                                     fresh.getChangeSummary());
                         }
-                        return new SavedCard(fresh, changes);
+                        return new SavedCard(fresh, changes, previousCard);
                     });
                     if (savedCard != null) {
-                        noticeAlerts.onCardSaved(savedCard.notice(), savedCard.changes());
+                        noticeAlerts.onCardSaved(savedCard.notice(), savedCard.changes(), savedCard.previousCard());
                     }
                 }
                 case CardExtractor.Rejected r -> {
