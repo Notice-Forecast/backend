@@ -52,6 +52,7 @@ public class NoticeQueryService {
     public static final int DEFAULT_SIZE = 20;
     public static final int MAX_SIZE = 50;
     static final int MAX_PAST_ROUNDS = 3;
+    static final int BODY_PREVIEW_MAX_LENGTH = 400;
     private static final Duration NEW_WINDOW = Duration.ofHours(48);
 
     private final NoticeRepository noticeRepository;
@@ -154,7 +155,7 @@ public class NoticeQueryService {
                 notice.getRevision(), KoreanTime.from(notice.getUpdatedAt()), notice.isSimulated(),
                 new NoticeDetailResponse.Extraction(notice.getExtractionStatus(), notice.getExtractionReason(),
                         KoreanTime.from(notice.getExtractedAt()), notice.getExtractionModel(),
-                        readAttachmentsOf(notice)),
+                        readAttachmentsOf(notice), bodyPreviewOf(notice)),
                 notice.getCard(), pastRounds, notice.getChangeSummary(), changesOf(id), previousRound, myStatus);
     }
 
@@ -176,6 +177,22 @@ public class NoticeQueryService {
                 .toList();
         return new NoticeDetailResponse.PreviousRound(prevRow.id(), KoreanTime.from(prevRow.postedAt()),
                 differences, ChangeSummaries.of(diffs));
+    }
+
+    static String bodyPreviewOf(Notice notice) {
+        String body = notice.getBodyText();
+        if (body == null || body.isBlank()) {
+            return null;
+        }
+        String trimmed = body.strip();
+        if (trimmed.length() <= BODY_PREVIEW_MAX_LENGTH) {
+            return trimmed;
+        }
+        int end = BODY_PREVIEW_MAX_LENGTH;
+        if (Character.isHighSurrogate(trimmed.charAt(end - 1))) {
+            end--;
+        }
+        return trimmed.substring(0, end).stripTrailing() + "…";
     }
 
     static List<String> readAttachmentsOf(Notice notice) {

@@ -284,7 +284,40 @@ class NoticeQueryServiceTest {
 
         assertThat(detail.extraction().model()).isNull();
         assertThat(detail.extraction().readAttachments()).isEmpty();
+        assertThat(detail.extraction().bodyPreview()).isNull();
         assertThat(detail.pastRounds()).isEmpty();
         assertThat(detail.previousRound()).isNull();
+    }
+
+    @Test
+    void bodyPreview는_본문_앞_400자까지만_내보내고_비어있으면_null이다() {
+        Notice empty = notice(null, false);
+        assertThat(NoticeQueryService.bodyPreviewOf(empty)).isNull();
+
+        Notice shortNotice = Notice.builder()
+                .sourceId(1L).articleNo(2L).title("공지").postedAt(Instant.parse("2026-11-20T15:00:00Z"))
+                .sourceUrl("https://www.catholic.ac.kr").bodyText("  재학생 대상 신청 안내입니다.  ")
+                .attachments(List.of()).extractionStatus(ExtractionStatus.DONE).now(Instant.now())
+                .build();
+        assertThat(NoticeQueryService.bodyPreviewOf(shortNotice)).isEqualTo("재학생 대상 신청 안내입니다.");
+
+        String longText = "가".repeat(450);
+        Notice longNotice = Notice.builder()
+                .sourceId(1L).articleNo(3L).title("공지").postedAt(Instant.parse("2026-11-20T15:00:00Z"))
+                .sourceUrl("https://www.catholic.ac.kr").bodyText(longText)
+                .attachments(List.of()).extractionStatus(ExtractionStatus.DONE).now(Instant.now())
+                .build();
+        String preview = NoticeQueryService.bodyPreviewOf(longNotice);
+        assertThat(preview).hasSize(NoticeQueryService.BODY_PREVIEW_MAX_LENGTH + 1);
+        assertThat(preview).endsWith("…");
+        assertThat(preview).startsWith("가".repeat(400));
+
+        // 400번째 경계에 이모지(서로게이트 페어)가 걸려도 문자가 깨지지 않는다.
+        Notice emojiBoundary = Notice.builder()
+                .sourceId(1L).articleNo(4L).title("공지").postedAt(Instant.parse("2026-11-20T15:00:00Z"))
+                .sourceUrl("https://www.catholic.ac.kr").bodyText("가".repeat(399) + "📢안내")
+                .attachments(List.of()).extractionStatus(ExtractionStatus.DONE).now(Instant.now())
+                .build();
+        assertThat(NoticeQueryService.bodyPreviewOf(emojiBoundary)).isEqualTo("가".repeat(399) + "…");
     }
 }
