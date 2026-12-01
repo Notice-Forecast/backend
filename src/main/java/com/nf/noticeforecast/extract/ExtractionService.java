@@ -19,6 +19,7 @@ import com.nf.noticeforecast.notice.NoticeChange;
 import com.nf.noticeforecast.notice.NoticeChangeRepository;
 import com.nf.noticeforecast.notice.NoticeRepository;
 import com.nf.noticeforecast.push.NoticeAlerts;
+import com.nf.noticeforecast.push.PushLogRepository;
 import jakarta.annotation.PreDestroy;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -47,6 +48,7 @@ public class ExtractionService {
 
     private final NoticeRepository noticeRepository;
     private final NoticeChangeRepository noticeChangeRepository;
+    private final PushLogRepository pushLogRepository;
     private final NoticeAlerts noticeAlerts;
     private final CardExtractor extractor;
     private final AttachmentCollector attachmentCollector;
@@ -325,8 +327,12 @@ public class ExtractionService {
                     if (fresh == null || !Objects.equals(fresh.getBodyHash(), expectedBodyHash)) {
                         return;
                     }
+                    boolean wasSimulated = fresh.isSimulated();
                     fresh.markNeedsOriginal(ExtractionReason.ATTACHMENT_UNREADABLE, now);
                     noticeRepository.save(fresh);
+                    if (wasSimulated) {
+                        clearSimulatedRecords(noticeId);
+                    }
                 });
                 return new CardExtractor.Rejected(List.of("본문이 없고 읽은 첨부도 없습니다."), 0,
                         ExtractionReason.ATTACHMENT_UNREADABLE);
@@ -352,7 +358,7 @@ public class ExtractionService {
                                     deadline != null && deadline.allDay(), e.model(), now);
                             noticeRepository.save(fresh);
                             if (wasSimulated) {
-                                noticeChangeRepository.deleteAllByNoticeIdAndSimulatedTrue(noticeId);
+                                clearSimulatedRecords(noticeId);
                             }
                             return null;
                         }
@@ -365,7 +371,7 @@ public class ExtractionService {
                                 now);
                         noticeRepository.save(fresh);
                         if (wasSimulated) {
-                            noticeChangeRepository.deleteAllByNoticeIdAndSimulatedTrue(noticeId);
+                            clearSimulatedRecords(noticeId);
                         }
                         if (!changes.isEmpty()) {
                             noticeChangeRepository.saveAll(changes.stream()
@@ -387,8 +393,12 @@ public class ExtractionService {
                         if (fresh == null || !Objects.equals(fresh.getBodyHash(), expectedBodyHash)) {
                             return;
                         }
+                        boolean wasSimulated = fresh.isSimulated();
                         fresh.markNeedsOriginal(r.reason(), now);
                         noticeRepository.save(fresh);
+                        if (wasSimulated) {
+                            clearSimulatedRecords(noticeId);
+                        }
                     });
                 }
                 case CardExtractor.RetryLater r -> {
@@ -398,6 +408,11 @@ public class ExtractionService {
         } finally {
             lock.unlock();
         }
+    }
+
+    private void clearSimulatedRecords(Long noticeId) {
+        noticeChangeRepository.deleteAllByNoticeIdAndSimulatedTrue(noticeId);
+        pushLogRepository.deleteAllByNoticeIdAndSimulatedTrue(noticeId);
     }
 
     private static Map<String, String> readTexts(List<AttachmentText> texts) {
